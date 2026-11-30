@@ -31,9 +31,10 @@ export interface MenuSearchGates {
   /** True only with a real (non-guest) session — gates the sign-out entry. */
   signedIn: boolean;
   /**
-   * Modules that did not fit the mobile bottom bar (D15 nav overflow) — they
-   * are reachable from the Menu tab's "More" section, so search indexes them
-   * under that section. Absent/empty = nothing overflowed.
+   * Modules not in the mobile bottom bar (D15 nav overflow, or the sole
+   * module when exactly one is visible) — they are reachable from the Menu
+   * tab's "More" section, so search indexes them under that section.
+   * Absent/empty = nothing overflowed.
    */
   overflowModules?: readonly NavModule[];
 }

@@ -44,7 +44,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
   // always reachable. Degraded modes (loading, guest, unconfigured) fail
   // open. Desktop rail lists every visible module + Menu; the mobile bar is
   // modules only (capped at 5) and any overflow surfaces under Menu → More.
+  // Exactly one visible module (D15, amended 2026-11-30): no rail, no bar —
+  // the content takes the full width, the kebab is the nav on every width
+  // and the module is listed under Menu → More.
   const layout = resolveNavLayout(membership);
+  const showRail = !layout.singleModule;
   const railSections = [...layout.rail, MENU_SECTION];
   const barSections = layout.bar;
 
@@ -108,7 +112,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
               menu-searchable. */}
           {/* Mobile: the kebab to the right of the sync icon opens the
               existing Menu route (same as Android's top-bar kebab → Menu
-              screen). Desktop keeps Menu as the last rail entry instead. */}
+              screen). Desktop keeps Menu as the last rail entry instead —
+              unless there is no rail (single module), then the kebab shows
+              on every width. */}
           <Tooltip title={menuLabel}>
             <IconButton
               component={Link}
@@ -117,7 +123,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
               aria-current={menuActive ? 'page' : undefined}
               color={menuActive ? 'primary' : 'default'}
               edge="end"
-              sx={{ display: { xs: 'inline-flex', md: 'none' } }}
+              sx={{ display: { xs: 'inline-flex', md: showRail ? 'none' : 'inline-flex' } }}
             >
               <MoreVertIcon />
             </IconButton>
@@ -125,33 +131,35 @@ export default function AppShell({ children }: { children: ReactNode }) {
         </Toolbar>
       </AppBar>
 
-      {/* Desktop: permanent left rail */}
-      <Drawer
-        variant="permanent"
-        sx={{
-          display: { xs: 'none', md: 'block' },
-          width: RAIL_WIDTH,
-          flexShrink: 0,
-          '& .MuiDrawer-paper': { width: RAIL_WIDTH, boxSizing: 'border-box' },
-        }}
-      >
-        <Toolbar />
-        <List component="nav">
-          {railSections.map((section) => (
-            <ListItem key={section.key} disablePadding>
-              <ListItemButton
-                component={Link}
-                href={section.href}
-                selected={isActive(section.href)}
-                sx={{ borderRadius: 100, mx: 1, my: 0.25 }}
-              >
-                <ListItemIcon>{section.icon}</ListItemIcon>
-                <ListItemText primary={t(section.labelKey)} />
-              </ListItemButton>
-            </ListItem>
-          ))}
-        </List>
-      </Drawer>
+      {/* Desktop: permanent left rail (absent with a single module). */}
+      {showRail ? (
+        <Drawer
+          variant="permanent"
+          sx={{
+            display: { xs: 'none', md: 'block' },
+            width: RAIL_WIDTH,
+            flexShrink: 0,
+            '& .MuiDrawer-paper': { width: RAIL_WIDTH, boxSizing: 'border-box' },
+          }}
+        >
+          <Toolbar />
+          <List component="nav">
+            {railSections.map((section) => (
+              <ListItem key={section.key} disablePadding>
+                <ListItemButton
+                  component={Link}
+                  href={section.href}
+                  selected={isActive(section.href)}
+                  sx={{ borderRadius: 100, mx: 1, my: 0.25 }}
+                >
+                  <ListItemIcon>{section.icon}</ListItemIcon>
+                  <ListItemText primary={t(section.labelKey)} />
+                </ListItemButton>
+              </ListItem>
+            ))}
+          </List>
+        </Drawer>
+      ) : null}
 
       <Box
         component="main"

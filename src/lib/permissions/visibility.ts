@@ -28,6 +28,15 @@ export type NavModule = (typeof NAV_MODULES)[number];
  */
 export const BOTTOM_BAR_MODULE_CAP = 5;
 
+/**
+ * Fewest visible modules for the nav chrome to render at all (D15 as amended
+ * by owner feedback 2026-11-30): a bar or rail holding ONE module is noise, so
+ * with exactly one viewable module neither the mobile bottom bar nor the
+ * desktop rail renders and the title-bar Menu kebab is the only nav, on every
+ * width. Zero modules keep their own rule (no bar, rail = Menu only).
+ */
+export const MIN_NAV_MODULES = 2;
+
 /** The membership facts visibility depends on (subset of `Membership`). */
 export interface VisibilityInput {
   /** null = Supabase unconfigured or guest-degraded — fail open. */

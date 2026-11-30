@@ -16,7 +16,9 @@
  *
  * A "More" section sits ABOVE the identity row whenever the mobile bottom
  * bar overflowed (modules past BOTTOM_BAR_MODULE_CAP — none with today's
- * five modules) — icon rows for the modules that did not fit, in nav order.
+ * five modules) — icon rows for the modules that did not fit, in nav order —
+ * and when the member can view exactly ONE module (D15, amended 2026-11-30:
+ * no bar and no rail then, so this row is the way back to that module).
  * Desktop has the full rail, but the section renders there too so the menu
  * is the same on every width.
  */

@@ -5,8 +5,10 @@
  * and label keys, plus the bottom-bar split: the mobile bar shows at most
  * BOTTOM_BAR_MODULE_CAP modules (Menu is NOT in the bar — it lives behind the
  * title-bar kebab); visible modules past the cap overflow into the "More"
- * section at the top of the Menu tab. Shared by AppShell (rail + bar),
- * MenuHome (More rows) and menu search.
+ * section at the top of the Menu tab. With exactly ONE visible module there
+ * is no bar and no rail (D15, amended 2026-11-30): that module is routed to
+ * the overflow set instead, so the Menu's More section is the way back to it.
+ * Shared by AppShell (rail + bar), MenuHome (More rows) and menu search.
  */
 import CalendarMonthIcon from '@mui/icons-material/CalendarMonth';
 import FolderIcon from '@mui/icons-material/Folder';
@@ -16,6 +18,7 @@ import StickyNote2OutlinedIcon from '@mui/icons-material/StickyNote2Outlined';
 import type { ReactElement } from 'react';
 import type { Membership } from '@/lib/permissions/useMembership';
 import {
+  MIN_NAV_MODULES,
   type NavModule,
   splitNavModules,
   visibleNavModules,
@@ -39,18 +42,26 @@ export const NAV_SECTIONS: readonly NavSection[] = [
 ];
 
 export interface NavLayout {
-  /** Every visible module (desktop rail — uncapped). */
+  /** Every visible module (desktop rail — uncapped). Empty when [singleModule]. */
   rail: NavSection[];
   /** Modules that fit the mobile bottom bar (modules only — Menu is the title-bar kebab). */
   bar: NavSection[];
-  /** Visible modules past the cap — rendered under Menu → More. */
+  /** Modules not in the bar — past the cap, or the sole module — rendered under Menu → More. */
   overflow: NavSection[];
+  /**
+   * Exactly one visible module: no rail and no bar on any width; the Menu
+   * kebab shows on desktop too and the module is reached from Menu → More.
+   */
+  singleModule: boolean;
 }
 
 /** Resolves the nav layout for a membership (fail-open like canViewSection). */
 export function resolveNavLayout(membership: Membership): NavLayout {
   const visible = new Set(visibleNavModules(membership));
-  const rail = NAV_SECTIONS.filter((section) => visible.has(section.key));
-  const { bar, overflow } = splitNavModules(rail);
-  return { rail, bar, overflow };
+  const sections = NAV_SECTIONS.filter((section) => visible.has(section.key));
+  if (sections.length > 0 && sections.length < MIN_NAV_MODULES) {
+    return { rail: [], bar: [], overflow: sections, singleModule: true };
+  }
+  const { bar, overflow } = splitNavModules(sections);
+  return { rail: sections, bar, overflow, singleModule: false };
 }

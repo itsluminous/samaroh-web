@@ -160,10 +160,12 @@ describe('AppShell nav visibility (§3)', () => {
     renderShell('en', en);
   }
 
+  // Pairs, not singles: with exactly ONE viewable module there is no rail or
+  // bar at all (D15, amended 2026-11-30 — covered by nav-single-module.test).
   it.each([
-    { name: 'booking only', view: ['booking'], hidden: ['expenses', 'inventory'] },
-    { name: 'expenses only', view: ['expenses'], hidden: ['booking', 'inventory'] },
-    { name: 'inventory only', view: ['inventory'], hidden: ['booking', 'expenses'] },
+    { name: 'booking + expenses', view: ['booking', 'expenses'], hidden: ['inventory'] },
+    { name: 'expenses + inventory', view: ['expenses', 'inventory'], hidden: ['booking'] },
+    { name: 'booking + inventory', view: ['booking', 'inventory'], hidden: ['expenses'] },
     { name: 'none', view: [], hidden: ['booking', 'expenses', 'inventory'] },
   ])('maps view permissions to both navs: $name', ({ view, hidden }) => {
     const perms = emptyPermissions();

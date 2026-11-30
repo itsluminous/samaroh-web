@@ -4,6 +4,34 @@ Contract clarifications and notable implementation decisions, newest first.
 (The product spec stays the source of truth; entries here record how this
 repo interprets it where the spec leaves web-specific latitude.)
 
+## 2026-11-30 — Single viewable module: no rail, no bottom bar (shared D15 amendment)
+
+- **Owner requirement** (kupraki, verbatim): "If someone has just one tab access, then no
+  point in showing just one tab icon in bottom toolbar or in web no point in showing the
+  left pane. Remove in such cases." Contract: shared `docs/files-tab-design.md` D15 / §6
+  "Navigation" (amended 2026-11-30, shared `b59a379`); Android follows as ADR-112.
+- **Rule.** `resolveNavLayout` returns `singleModule: true` when exactly ONE module is
+  visible (`MIN_NAV_MODULES = 2` in `src/lib/permissions/visibility.ts`). Then `rail` and
+  `bar` are empty and the module moves to `overflow`. `AppShell` renders no desktop
+  `Drawer` and no mobile `BottomNavigation`; `<main>` takes the full width (bottom padding
+  already follows `bar.length`). 0 modules (rail = Menu only, no bar) and 2+ modules are
+  unchanged; degraded modes still fail open to all five.
+- **Menu stays reachable on every width.** The title-bar kebab, today `md: none`, shows on
+  desktop too when there is no rail (same `MoreVert` link to `/menu`, tinted +
+  `aria-current` there). No new chrome.
+- **Way back from the Menu.** With no rail and no bar the only route back to the module is
+  the Menu: reusing the existing overflow path, the sole module renders under Menu → More
+  (`files.nav.more_section`) and is indexed by menu search under that section. Landing is
+  unchanged (`firstVisibleSection` already picks the one module).
+- **Call sites of the changed shared components** (`src/components/navSections.tsx`
+  `resolveNavLayout`, `src/components/AppShell.tsx`): `AppShell` (rail/bar/kebab), the
+  `(app)` layout that mounts `AppShell`, `MenuHome` (More rows + `overflowModules` for
+  `buildMenuSearchIndex`). No other importer.
+- **Tests.** `__tests__/nav-single-module.test.tsx` (each module alone: no rail/bar, kebab
+  not hidden from md; Menu More links back, en/hi/hi-Latn; 0 and 2+ unchanged, kebab hidden
+  from md), updated single-permission cases in `app-shell`, `notes-permission-gating`,
+  `files-permission-gating`; e2e `e2e/nav-single-module.spec.ts` (guest re-shaped to a
+  booking-only member at 1280 and 390 px, three locales; full-access guest unchanged).
 ## 2026-11-30 — Active business: one resolver, usable set, `samaroh_business` cookie
 
 Groundwork for multi-business accounts (switcher and sign-in picker come

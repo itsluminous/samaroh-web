@@ -196,13 +196,23 @@ describe('nav composition (modules-only bottom bar, cap 5, overflow → Menu →
     expect(kebabLink()).toHaveAccessibleName(en.common.nav.menu);
   });
 
-  it('AppShell: a member with only files.view gets a one-tab bar (Files), still no Menu tab', () => {
+  it('AppShell: a member with only files.view gets NO bar and no rail (single module, D15 2026-11-30), kebab stays', () => {
     const p = emptyPermissions();
     p.files.view = true;
     mockUseMembership.mockReturnValue(membership({ permissions: p }));
     wrap(<AppShell>{null}</AppShell>);
+    expect(document.querySelector('.MuiBottomNavigation-root')).toBeNull();
+    expect(document.querySelector('.MuiDrawer-root')).toBeNull();
+    expect(kebabLink()).toBeInTheDocument();
+  });
+
+  it('AppShell: files + one other module keeps a two-tab bar', () => {
+    const p = emptyPermissions();
+    p.files.view = p.notes.view = true;
+    mockUseMembership.mockReturnValue(membership({ permissions: p }));
+    wrap(<AppShell>{null}</AppShell>);
     const barLabels = Array.from(document.querySelectorAll('.MuiBottomNavigationAction-root')).map((el) => el.textContent);
-    expect(barLabels).toEqual([en.files.nav.tab]);
+    expect(barLabels).toEqual([en.notes.nav.tab, en.files.nav.tab]);
     expect(kebabLink()).toBeInTheDocument();
   });
 
@@ -217,7 +227,7 @@ describe('nav composition (modules-only bottom bar, cap 5, overflow → Menu →
     expect(document.querySelectorAll('.Mui-disabled')).toHaveLength(0);
   });
 
-  it('MenuHome shows no More section when nothing overflowed (all five modules fit), in en and hi', () => {
+  it('MenuHome shows no More section when nothing overflowed; a single module is listed there instead, in en and hi', () => {
     mockUseMembership.mockReturnValue(membership({ isOwner: true }));
     wrap(<MenuHome title={en.menu.home.title} />);
     expect(screen.queryByText(en.files.nav.more_section)).not.toBeInTheDocument();
@@ -228,7 +238,10 @@ describe('nav composition (modules-only bottom bar, cap 5, overflow → Menu →
     p.files.view = true;
     mockUseMembership.mockReturnValue(membership({ permissions: p }));
     wrap(<MenuHome title={en.menu.home.title} />, hi, 'hi');
-    expect(screen.queryByText(hi.files.nav.more_section)).not.toBeInTheDocument();
+    // Files is the member's ONLY module: no bar/rail, so the Menu's More
+    // section is the way back to it (D15, amended 2026-11-30).
+    expect(screen.getByText(hi.files.nav.more_section)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: hi.files.nav.tab })).toHaveAttribute('href', expect.stringMatching(/\/files$/));
   });
 
   it('menu search indexes overflowed modules under the More section (same gate as the rows)', () => {

@@ -106,7 +106,9 @@ degrade gracefully, middleware skips protection). Never remove that guard.
   (light/dark/system via CSS variables).
 - `src/components/` — `AppShell` (left rail with Menu last / modules-only bottom
   nav, cap 5, overflow → Menu → More / toolbar with `SyncIndicator` + the mobile
-  Menu kebab; NO sign-out in the title bar — the Menu identity row owns it),
+  Menu kebab; with ONE visible module no rail and no bar, the kebab on every width
+  and the module under Menu → More; NO sign-out in the title bar — the Menu
+  identity row owns it),
   `navSections` (module nav entries + overflow split), `AppTheme`, `ChipRow` (scrollable single-line filter pills),
   `ColorSwatchPicker`, `GuestBanner`, `GlassFab`,
   `MaskedAmount` (view_amounts masking), `SectionGuard` (route permission

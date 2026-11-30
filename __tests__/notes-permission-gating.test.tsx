@@ -188,7 +188,9 @@ describe('notes nav entry (rail + bottom nav)', () => {
 
   it('shows the localized Notes tab in both navs for a member with notes.view', () => {
     const perms = emptyPermissions();
+    // Two modules: with exactly one there is no rail/bar at all (D15, 2026-11-30).
     perms.notes.view = true;
+    perms.booking.view = true;
     mockUseMembership.mockReturnValue(membership({ permissions: perms }));
     renderShell();
     expect(screen.getAllByText(en.notes.nav.tab).length).toBeGreaterThanOrEqual(2);
@@ -197,6 +199,7 @@ describe('notes nav entry (rail + bottom nav)', () => {
   it('hides the Notes tab entirely without notes.view (other tabs unaffected)', () => {
     const perms = emptyPermissions();
     perms.booking.view = true;
+    perms.expenses.view = true;
     mockUseMembership.mockReturnValue(membership({ permissions: perms }));
     renderShell();
     expect(screen.queryAllByText(en.notes.nav.tab)).toHaveLength(0);

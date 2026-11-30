@@ -107,6 +107,14 @@ function hiddenFromMd(el: Element): boolean {
     .some((cls) => css.includes(`@media(min-width:900px){.${cls}{display:none;}}`));
 }
 
+/** True when one of `el`'s Emotion classes sets `decl` at the xs breakpoint (theme spacing is a CSS variable). */
+function xsRule(el: Element, decl: string): boolean {
+  const css = injectedCss();
+  return Array.from(el.classList)
+    .filter((cls) => cls.startsWith('css-'))
+    .some((cls) => css.includes(`@media(min-width:0px){.${cls}{${decl}`));
+}
+
 const rail = () => document.querySelector('.MuiDrawer-root');
 const bottomBar = () => document.querySelector('.MuiBottomNavigation-root');
 const barTabs = () => Array.from(document.querySelectorAll('.MuiBottomNavigationAction-root')).map((el) => el.textContent);
@@ -157,8 +165,9 @@ describe('AppShell with exactly one viewable module', () => {
       expect(screen.queryByRole('navigation')).toBeNull();
       expect(bottomBar()).toBeNull();
       expect(screen.getByRole('main')).toHaveTextContent('single-module-probe');
-      // No bar → no bar-height bottom padding on mobile.
-      expect(screen.getByRole('main')).not.toHaveStyle({ paddingBottom: '80px' });
+      // No bar → no bar-height bottom padding on mobile (spacing 3, not the bar's 10).
+      expect(xsRule(screen.getByRole('main'), 'padding-bottom:calc(3*var(--mui-spacing))')).toBe(true);
+      expect(xsRule(screen.getByRole('main'), 'padding-bottom:calc(10*var(--mui-spacing))')).toBe(false);
 
       const link = kebab();
       expect(link).toHaveAttribute('href', '/menu');
@@ -201,6 +210,8 @@ describe('AppShell with 0 or 2+ modules (unchanged)', () => {
     expect(railLabels).toEqual([en.common.nav.booking, en.files.nav.tab, en.common.nav.menu]);
     expect(barTabs()).toEqual([en.common.nav.booking, en.files.nav.tab]);
     expect(hiddenFromMd(kebab())).toBe(true);
+    // The bar keeps the content clear of it (positive control for the padding check).
+    expect(xsRule(screen.getByRole('main'), 'padding-bottom:calc(10*var(--mui-spacing))')).toBe(true);
   });
 
   it('two modules: the Menu has no More section', () => {

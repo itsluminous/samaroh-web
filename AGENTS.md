@@ -108,11 +108,14 @@ degrade gracefully, middleware skips protection). Never remove that guard.
   nav, cap 5, overflow → Menu → More / toolbar with `SyncIndicator` + the mobile
   Menu kebab; with ONE visible module no rail and no bar, the kebab on every width
   and the module under Menu → More; NO sign-out in the title bar — the Menu
-  identity row owns it),
+  identity row owns it; the business name in the bar opens the business switcher),
   `navSections` (module nav entries + overflow split), `AppTheme`, `ChipRow` (scrollable single-line filter pills),
   `ColorSwatchPicker`, `GuestBanner`, `GlassFab`,
   `MaskedAmount` (view_amounts masking), `SectionGuard` (route permission
-  guard), `SignInForm`, `ServiceWorkerRegistrar`.
+  guard), `SignInForm`, `ServiceWorkerRegistrar`, `business/` (the title-bar
+  `BusinessSwitcher`, the shared `BusinessList` rows, `ChooseBusinessScreen` for
+  `/business/choose`, `CreateBusinessForm` + `CreateBusinessScreen` for `/business/new`;
+  the active business itself is `src/lib/business/`).
 - `src/app/[locale]/(app)/{booking,expenses,inventory,notes,files,menu}/` — the
   sections (`menu/help` is the in-app user guide, reached only from the Menu's Help
   row: the kebab / rail Menu link carries `?from=<screenId>` and the row opens

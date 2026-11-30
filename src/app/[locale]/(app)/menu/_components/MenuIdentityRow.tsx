@@ -34,6 +34,7 @@ import Tooltip from '@mui/material/Tooltip';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@/i18n/navigation';
+import { forgetTabBusiness } from '@/lib/business/activeBusiness';
 import { isGuestMode } from '@/lib/guest/guest';
 import { highlightSx } from '@/lib/hooks/useHighlightParam';
 import { clearOutbox } from '@/lib/outbox/outbox';
@@ -143,6 +144,9 @@ export default function MenuIdentityRow({ highlighted = false }: { highlighted?:
               // ADR-040 parity: wipe queued writes before the session ends so
               // a later account on this browser can never replay them.
               const form = formRef.current;
+              // The tab's business memory goes too (the route expires the
+              // device cookie, samaroh_business): the next sign-in chooses again.
+              forgetTabBusiness();
               void clearOutbox().finally(() => form?.submit());
             }}
           >

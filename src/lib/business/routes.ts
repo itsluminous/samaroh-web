@@ -1,0 +1,16 @@
+/**
+ * Routes of the multi-business flows (locale-less; the i18n router prefixes
+ * the locale).
+ */
+
+/** First-sign-in "Choose a business" page (2+ usable businesses, no usable remembered choice). */
+export const CHOOSE_BUSINESS_ROUTE = '/business/choose';
+
+/** Create new business (from the switcher footer and the picker's last row). */
+export const CREATE_BUSINESS_ROUTE = '/business/new';
+
+/** `?intent=` value: sign in first to create a business (guest mode's Create new business). */
+export const CREATE_INTENT = 'create_business';
+
+/** Where guest mode's Create new business goes: sign-in with the create-needs-account notice. */
+export const SIGN_IN_TO_CREATE_ROUTE = `/sign-in?intent=${CREATE_INTENT}`;

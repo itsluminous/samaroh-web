@@ -17,6 +17,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { fetchBusinessContext } from '@/lib/booking/repo';
 import { BusinessProvider } from '@/lib/business/BusinessProvider';
+import { rememberActiveBusiness } from '@/lib/business/activeBusiness';
 import { GUEST_USER_ID } from '@/lib/guest/guest';
 import { createLocalClient } from '@/lib/guest/localClient';
 import { guestDb } from '@/lib/guest/localDb';
@@ -119,6 +120,7 @@ async function resolveAll(cookie: string | null) {
 beforeEach(async () => {
   mockOffline = false;
   setCookie(null);
+  window.sessionStorage.clear(); // per-tab business memory (BusinessProvider)
   await Promise.all([guestDb.businesses.clear(), guestDb.business_members.clear(), guestDb.event_types.clear()]);
 });
 
@@ -137,7 +139,8 @@ describe('one active business across every resolver', () => {
       isOwner: true,
       writes: 'biz-owned',
       booking: 'biz-owned',
-      landing: '/booking',
+      // Two usable businesses and nothing remembered: the root asks first.
+      landing: '/business/choose',
     });
   });
 
@@ -280,7 +283,9 @@ describe('the samaroh_business cookie', () => {
       isOwner: true,
       writes: 'biz-owned',
       booking: 'biz-owned',
-      landing: '/booking',
+      // The cookie is not a usable choice and there are two usable
+      // businesses: the server root sends to Choose a business.
+      landing: '/business/choose',
     });
   });
 
@@ -374,6 +379,41 @@ describe('BusinessProvider keeps the session stable', () => {
     expect(h.result.current.m.isOwner).toBe(true);
     expect(h.result.current.m.error).toBeNull();
     expect(h.result.current.b.businessId).toBe('biz-owned');
+  });
+
+  it('a switch made in another tab (cookie rewritten) does not change this tab, also across a remount', async () => {
+    await guestDb.businesses.bulkAdd([
+      business('biz-alpha', 'Alpha Hall', ME, '2026-01-01T00:00:00Z'),
+      business('biz-beta', 'Beta Hall', ME, '2026-02-01T00:00:00Z'),
+    ]);
+    setCookie('biz-alpha');
+    mockPathname = '/en/booking';
+    const h = renderHook(() => ({ m: useMembership(), b: useBusiness() }), { wrapper });
+    await waitFor(() => expect(h.result.current.m.business?.id).toBe('biz-alpha'));
+
+    // The switcher in another tab writes the shared cookie (and reloads THAT tab).
+    setCookie('biz-beta');
+    // A rename makes the re-resolution observable: once it shows, the
+    // resolver has run with the new cookie, and the tab must still be on Alpha.
+    await guestDb.businesses.update('biz-alpha', { name: 'Alpha Hall (renamed)' });
+    mockPathname = '/en/expenses';
+    h.rerender();
+    await waitFor(() => expect(h.result.current.m.business?.name).toBe('Alpha Hall (renamed)'));
+    expect(h.result.current.m.business?.id).toBe('biz-alpha');
+    expect(h.result.current.b.businessId).toBe('biz-alpha');
+
+    // A remount of the (app) layout (locale change, back from /business/new)
+    // keeps the tab's business too (per-tab memory).
+    h.unmount();
+    const remounted = renderHook(() => useMembership(), { wrapper });
+    await waitFor(() => expect(remounted.result.current.loading).toBe(false));
+    expect(remounted.result.current.business?.id).toBe('biz-alpha');
+    remounted.unmount();
+
+    // The switcher's own switch (remember + full reload) moves this tab.
+    rememberActiveBusiness('biz-beta');
+    const reloaded = renderHook(() => useMembership(), { wrapper });
+    await waitFor(() => expect(reloaded.result.current.business?.id).toBe('biz-beta'));
   });
 
   it('renaming the active business does not switch to another one mid-session', async () => {

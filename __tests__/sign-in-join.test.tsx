@@ -113,10 +113,10 @@ describe('SignInForm join path', () => {
   it('shows the join step when a pending invitation exists', async () => {
     const client = fakeClient({
       business_members: [
-        { data: [], error: null }, // active-membership check
+        { data: [], error: null }, // usable set: active memberships
         { data: [inviteRow], error: null }, // pending invites
       ],
-      businesses: [{ data: [], error: null }], // owned-business check
+      businesses: [{ data: [], error: null }], // usable set: visible businesses
     });
     mockedCreateRemoteClient.mockReturnValue(client);
     renderForm();
@@ -132,7 +132,7 @@ describe('SignInForm join path', () => {
     const activated = { ...inviteRow, status: 'active', user_id: 'uid-1' };
     const client = fakeClient({
       business_members: [
-        { data: [], error: null }, // active-membership check
+        { data: [], error: null }, // usable set: active memberships
         { data: [inviteRow], error: null }, // pending invites
         { data: [activated], error: null }, // the activation UPDATE
       ],
@@ -143,7 +143,7 @@ describe('SignInForm join path', () => {
     await signIn();
     fireEvent.click(await screen.findByRole('button', { name: en.onboarding.join.accept }));
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en/booking'));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en'));
     expect(client.updates).toEqual([
       { table: 'business_members', values: { user_id: 'uid-1', status: 'active' } },
     ]);
@@ -152,7 +152,7 @@ describe('SignInForm join path', () => {
   it('stays on the join step with an error when the server refuses the activation', async () => {
     const client = fakeClient({
       business_members: [
-        { data: [], error: null }, // active-membership check
+        { data: [], error: null }, // usable set: active memberships
         { data: [inviteRow], error: null }, // pending invites
         { data: [], error: null }, // UPDATE refused by RLS: 0 rows
         { data: [{ id: 'member-1', status: 'invited', user_id: null }], error: null }, // re-read
@@ -170,13 +170,15 @@ describe('SignInForm join path', () => {
 
   it('skips the join step entirely for an active membership', async () => {
     const client = fakeClient({
-      business_members: [{ data: [{ id: 'member-9' }], error: null }], // active membership
+      // Usable set: one business, via an active membership.
+      businesses: [{ data: [{ id: 'biz-9', name: 'Sharma Palace', owner_user_id: 'someone-else' }], error: null }],
+      business_members: [{ data: [{ business_id: 'biz-9', permissions: {}, is_owner: false }], error: null }],
     });
     mockedCreateRemoteClient.mockReturnValue(client);
     renderForm();
     await signIn();
 
-    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en/booking'));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en'));
     expect(screen.queryByRole('heading', { name: en.onboarding.join.title })).not.toBeInTheDocument();
   });
 });

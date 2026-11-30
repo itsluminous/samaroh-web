@@ -118,9 +118,23 @@ describe('locale root page (server landing)', () => {
     expect(redirect).toHaveBeenCalledWith({ href: '/expenses', locale: 'en' });
   });
 
-  it('without the cookie the default (owned) business decides', async () => {
+  it('without the cookie and with 2+ usable businesses: Choose a business first', async () => {
+    // Covers every entry that skips the password form (Google return,
+    // confirmation link, installed app start URL, accounts from before the switcher).
     mockCookieGet.mockReturnValue(undefined);
     await LocaleIndexPage({ params: Promise.resolve({ locale: 'en' }) });
-    expect(redirect).toHaveBeenCalledWith({ href: '/booking', locale: 'en' });
+    expect(redirect).toHaveBeenCalledWith({ href: '/business/choose', locale: 'en' });
+  });
+
+  it('a cookie that is not usable asks too; one usable business never asks', async () => {
+    mockCookieGet.mockImplementation((name: string) =>
+      name === ACTIVE_BUSINESS_COOKIE ? { value: 'someone-elses-business' } : undefined,
+    );
+    await LocaleIndexPage({ params: Promise.resolve({ locale: 'en' }) });
+    expect(redirect).toHaveBeenLastCalledWith({ href: '/business/choose', locale: 'en' });
+
+    await guestDb.business_members.clear(); // only the owned business is left usable
+    await LocaleIndexPage({ params: Promise.resolve({ locale: 'en' }) });
+    expect(redirect).toHaveBeenLastCalledWith({ href: '/booking', locale: 'en' });
   });
 });

@@ -19,6 +19,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
 import type { MouseEvent, ReactNode } from 'react';
+import BusinessSwitcher from '@/components/business/BusinessSwitcher';
 import HelpLink from '@/components/HelpLink';
 import { resolveNavLayout } from '@/components/navSections';
 import SyncIndicator from '@/components/SyncIndicator';
@@ -60,8 +61,10 @@ export default function AppShell({ children }: { children: ReactNode }) {
   // business, membership still loading/errored).
   const title = membership.business?.name?.trim() || t('common.app_name');
   // Long names shrink (down to 65% of the h6 size) instead of wrapping or
-  // truncating hard; past the floor the ellipsis takes over.
-  const titleRef = useFitText<HTMLHeadingElement>(title);
+  // truncating hard; past the floor the ellipsis takes over. With a business
+  // the name is the business switcher button (it fits its own text); this
+  // ref fits the plain app-name fallback.
+  const titleRef = useFitText<HTMLSpanElement>(title);
   const menuLabel = t(MENU_SECTION.labelKey);
   // Help lives in the Menu (owner decision 2026-11-30, Android parity — no
   // title-bar help button). Every Menu link (kebab and rail item) carries the
@@ -90,20 +93,26 @@ export default function AppShell({ children }: { children: ReactNode }) {
         sx={{ zIndex: (theme) => theme.zIndex.drawer + 1, borderBottom: 1, borderColor: 'divider' }}
       >
         <Toolbar sx={{ gap: 2 }}>
+          {/* The business name opens the business switcher (multi-business,
+              Option B) on every layout, single-module included. */}
           <Typography
-            ref={titleRef}
             variant="h6"
             component="h1"
             color="primary"
-            sx={{
-              flexGrow: 1,
-              minWidth: 0,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-            }}
+            sx={{ flexGrow: 1, minWidth: 0, display: 'flex', alignItems: 'center' }}
           >
-            {title}
+            {membership.business ? (
+              <BusinessSwitcher business={membership.business} title={title} isOwner={membership.isOwner} />
+            ) : (
+              <Box
+                component="span"
+                ref={titleRef}
+                data-fit-text=""
+                sx={{ minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+              >
+                {title}
+              </Box>
+            )}
           </Typography>
           <SyncIndicator />
           {/* No language switcher and NO sign-out here (Android parity): the

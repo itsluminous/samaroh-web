@@ -69,6 +69,17 @@ function withBusiness(name: string) {
 }
 
 const heading = () => screen.getByRole('heading', { level: 1 });
+/**
+ * The single-line, shrink-to-fit text inside the heading: the business
+ * switcher button's label (multi-business), or the plain app-name fallback.
+ */
+const fitted = () => {
+  const el = heading().querySelector<HTMLElement>('[data-fit-text]');
+  if (!el) {
+    throw new Error('no fitted title text');
+  }
+  return el;
+};
 
 // --- Business name render + fallback -----------------------------------------
 
@@ -97,12 +108,12 @@ describe('AppShell top bar title', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   });
 
-  it('styles the heading single-line with an ellipsis fallback', () => {
+  it('styles the title text single-line with an ellipsis fallback', () => {
     // Past the 65% shrink floor the residual overflow ellipsizes instead of
     // wrapping — asserted here where getComputedStyle is real.
     withBusiness('Sharma Tent House');
     renderShell();
-    expect(heading()).toHaveStyle({
+    expect(fitted()).toHaveStyle({
       whiteSpace: 'nowrap',
       overflow: 'hidden',
       textOverflow: 'ellipsis',
@@ -162,7 +173,7 @@ describe('AppShell title autoshrink', () => {
     // 25 chars × 8px = 200px needed, 160px available → 20px × 160/200 = 16px.
     withBusiness('Shri Ganesh Tent & Decor.'); // 25 chars
     renderShell();
-    const el = heading();
+    const el = fitted();
     expect(el.style.fontSize).toBe('16px');
     // The full name still renders — shrink, not truncation.
     expect(el).toHaveTextContent('Shri Ganesh Tent & Decor.');
@@ -172,14 +183,14 @@ describe('AppShell title autoshrink', () => {
     // 10 chars × 8px = 80px ≤ 160px — no inline font override.
     withBusiness('Sharma Co.'); // 10 chars
     renderShell();
-    expect(heading().style.fontSize).toBe('');
+    expect(fitted().style.fontSize).toBe('');
   });
 
   it('never shrinks below the 65% floor (ellipsis takes over past it)', () => {
     // 60 chars × 8px = 480px → raw scale 160/480 = 0.33 → clamped to 0.65.
     withBusiness('Maharaja Shaadi Mandap Tent House and Catering Services Pvt.'.slice(0, 60));
     renderShell();
-    expect(heading().style.fontSize).toBe(`${20 * MIN_FIT_SCALE}px`);
+    expect(fitted().style.fontSize).toBe(`${20 * MIN_FIT_SCALE}px`);
   });
 
   it('applies the same shrink to the fallback app name when the bar is tiny', () => {
@@ -187,6 +198,6 @@ describe('AppShell title autoshrink', () => {
     barWidth = 40; // 7 chars × 8px = 56px needed → raw 0.71 scale → 14.28...px
     renderShell(); // no business → app name "Samaroh"
     const expected = 20 * Math.max(40 / (en.common.app_name.length * 8), MIN_FIT_SCALE);
-    expect(heading().style.fontSize).toBe(`${expected}px`);
+    expect(fitted().style.fontSize).toBe(`${expected}px`);
   });
 });

@@ -80,9 +80,10 @@ export function sortUsableBusinesses(list: readonly UsableBusiness[]): UsableBus
 
 /**
  * The first preference (in order) that names a usable business, else the
- * first in default order. Preferences are the cookie, then (client only) the
- * business already active in this session, so a rename or re-resolution never
- * switches business mid-session while the current one is still usable.
+ * first in default order. Preferences are (client only) the business already
+ * active in this tab, then the cookie, so a rename, a re-resolution or a
+ * switch made in another tab never changes business mid-session while the
+ * current one is still usable.
  */
 export function pickActiveBusiness(
   usable: readonly UsableBusiness[],
@@ -146,7 +147,12 @@ export async function resolveActiveBusiness(
   currentId?: string | null,
 ): Promise<ActiveBusinessResolution> {
   const { usable, error } = await listUsableBusinesses(db, userId);
-  return { usable, active: error ? null : pickActiveBusiness(usable, cookieId, currentId), error };
+  // The business this TAB already works on wins over the cookie while it is
+  // still usable: switching in another tab rewrites the shared cookie, and a
+  // tab must never change business under its open screens (its per-screen
+  // state still belongs to the old one). The switcher reloads its own tab, so
+  // there `currentId` starts null and the cookie decides.
+  return { usable, active: error ? null : pickActiveBusiness(usable, currentId, cookieId), error };
 }
 
 /** Client-side read of the remembered choice; null on the server or when unset. */
@@ -169,21 +175,63 @@ export function readActiveBusinessCookie(): string | null {
 }
 
 /**
- * Switches the active business: remembers it in the cookie, then does a full
- * reload so every screen's state, the Drive folder memo and the resolvers
- * start fresh. The outbox needs no drain (queued payloads carry their own
- * business_id / row id). Used by the business switcher (later step); the
- * value is validated against the usable set on the next read, never trusted.
+ * Per-TAB memory of the business this tab works on (sessionStorage: one per
+ * tab, gone when the tab closes). The BusinessProvider seeds its "current"
+ * preference from it on mount, so a remount of the (app) layout — a locale
+ * change, coming back from `/business/new` or `/business/choose` — keeps the
+ * tab on its business even after another tab rewrote the shared cookie.
+ * Never trusted: matched against the usable set like the cookie.
+ */
+export const TAB_BUSINESS_KEY = 'samaroh.business.tab';
+
+export function readTabBusiness(): string | null {
+  try {
+    return typeof window === 'undefined' ? null : window.sessionStorage.getItem(TAB_BUSINESS_KEY);
+  } catch {
+    return null; // storage unavailable (private mode): the cookie decides
+  }
+}
+
+export function writeTabBusiness(businessId: string): void {
+  try {
+    window.sessionStorage.setItem(TAB_BUSINESS_KEY, businessId);
+  } catch {
+    // storage unavailable: nothing to remember per tab
+  }
+}
+
+export function forgetTabBusiness(): void {
+  try {
+    window.sessionStorage.removeItem(TAB_BUSINESS_KEY);
+  } catch {
+    // storage unavailable: nothing was remembered
+  }
+}
+
+/** Remembers the choice for this device (cookie) and this tab, without navigating. */
+export function rememberActiveBusiness(businessId: string): void {
+  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
+  document.cookie =
+    `${ACTIVE_BUSINESS_COOKIE}=${encodeURIComponent(businessId)}; Path=/; Max-Age=${COOKIE_MAX_AGE_SECONDS}` +
+    `; SameSite=Lax${secure}`;
+  writeTabBusiness(businessId);
+}
+
+/**
+ * Switches the active business: remembers it (cookie + this tab), then does a
+ * full reload so every screen's state, the Drive folder memo and the
+ * resolvers start fresh. The outbox needs no drain (queued payloads carry
+ * their own business_id / row id). Used by the business switcher, the
+ * first-sign-in picker and Create new business; the value is validated
+ * against the usable set on the next read, never trusted. The cookie is
+ * cleared at sign-out (`/auth/sign-out`).
  */
 export function setActiveBusiness(
   businessId: string,
   reloadTo = '/',
   navigate: (url: string) => void = (url) => window.location.assign(url),
 ): void {
-  const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-  document.cookie =
-    `${ACTIVE_BUSINESS_COOKIE}=${encodeURIComponent(businessId)}; Path=/; Max-Age=${COOKIE_MAX_AGE_SECONDS}` +
-    `; SameSite=Lax${secure}`;
+  rememberActiveBusiness(businessId);
   navigate(sameOriginPath(reloadTo));
 }
 
@@ -202,4 +250,18 @@ export function sameOriginPath(reloadTo: string): string {
     // unparsable: fall through to the root
   }
   return '/';
+}
+
+/**
+ * Up to two initials for a business avatar: the first character of the first
+ * two words (whole code points, so Devanagari consonants stay intact),
+ * upper-cased where the script has case. Empty for a blank name.
+ */
+export function businessInitials(name: string | null | undefined): string {
+  const words = (name ?? '').trim().split(/\s+/).filter(Boolean);
+  return words
+    .slice(0, 2)
+    .map((w) => Array.from(w)[0] ?? '')
+    .join('')
+    .toLocaleUpperCase();
 }

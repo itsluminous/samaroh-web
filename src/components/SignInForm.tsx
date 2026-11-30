@@ -7,22 +7,35 @@ import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
 import CardContent from '@mui/material/CardContent';
 import Divider from '@mui/material/Divider';
-import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { FormEvent } from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import CreateBusinessForm from '@/components/business/CreateBusinessForm';
 import { useRouter } from '@/i18n/navigation';
-import { seedEventTypes } from '@/lib/booking/eventTypePresets';
+import { forgetTabBusiness, listUsableBusinesses, readActiveBusinessCookie } from '@/lib/business/activeBusiness';
+import { CHOOSE_BUSINESS_ROUTE, CREATE_BUSINESS_ROUTE, CREATE_INTENT } from '@/lib/business/routes';
 import { enterGuestMode, leaveGuestMode } from '@/lib/guest/guest';
-import { hasGuestBusiness, seedGuestBusiness } from '@/lib/guest/seed';
+import { hasGuestBusiness } from '@/lib/guest/seed';
 import { createRemoteClient } from '@/lib/supabase/client';
 
 type Mode = 'sign_in' | 'sign_up';
-type Step = 'auth' | 'setup' | 'join';
+type Step = 'auth' | 'setup' | 'join' | 'load_error';
+
+/**
+ * `?intent=create_business`: sent here by Create new business in guest mode
+ * (a new business needs an account). Read from `window.location` after mount
+ * (no `useSearchParams`, so the page keeps static rendering).
+ */
+function readIntent(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  return new URLSearchParams(window.location.search).get('intent');
+}
 
 interface Notice {
   severity: 'error' | 'info';
@@ -38,19 +51,11 @@ interface PendingInvite {
   businessName: string | null;
 }
 
-/** Suggested business types (shared onboarding contract, free text column). */
-const BUSINESS_TYPE_KEYS = [
-  'marriage_hall',
-  'banquet_hall',
-  'community_hall',
-  'guest_house',
-  'other',
-] as const;
-
 const MIN_PASSWORD_LENGTH = 6;
 
 export default function SignInForm() {
   const t = useTranslations();
+  const locale = useLocale();
   const router = useRouter();
   // Always the real Supabase client here: auth must reach the server even
   // while a guest cookie is set (guest.ts). Null when unconfigured.
@@ -65,18 +70,27 @@ export default function SignInForm() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  // Create-business step fields (§ onboarding contract: name*, type, address, owner*).
-  const [bizName, setBizName] = useState('');
-  const [bizTypeKey, setBizTypeKey] = useState<(typeof BUSINESS_TYPE_KEYS)[number]>('marriage_hall');
-  const [bizAddress, setBizAddress] = useState('');
-  const [ownerName, setOwnerName] = useState('');
-
   const [invites, setInvites] = useState<PendingInvite[]>([]);
+  const [createIntent, setCreateIntent] = useState(false);
 
   const configured = supabase !== null;
 
+  useEffect(() => {
+    setCreateIntent(readIntent() === CREATE_INTENT);
+    // Any sign-in from this page (password, sign-up, or the Google round trip,
+    // which never comes back through continueAfterAuth) starts without the
+    // tab memory of an earlier session: the device memory (cookie) decides.
+    forgetTabBusiness();
+  }, []);
+
+  /**
+   * Into the app through the locale root: the server picks the landing (the
+   * first section this member can see in the active business; Choose a
+   * business when 2+ and nothing usable is remembered) — the same rule for
+   * every way in.
+   */
   function goToApp() {
-    router.push('/booking');
+    router.push('/');
     router.refresh();
   }
 
@@ -101,32 +115,43 @@ export default function SignInForm() {
   }
 
   /**
-   * After a live session exists: route to the app (active membership or owned
-   * business), offer pending invitations (join step), or fall through to
-   * business setup. Membership — not mere business visibility — decides:
-   * an invited-but-not-active user may see the business row without having
-   * any usable access yet.
+   * After a live session exists, count the USABLE businesses (owned or ACTIVE
+   * membership — the resolver's set; a pending invite makes a business row
+   * visible without making it usable):
+   *  - 2+ and the remembered choice (`samaroh_business`, cleared at sign-out)
+   *    is not one of them → Choose a business (`/business/choose`);
+   *  - 1, or 2+ with a usable remembered choice → the app;
+   *  - 0 → pending invitations (join step), else business setup.
+   * Arriving from guest mode's Create new business with 1+ goes straight to
+   * the create page instead. A failed lookup shows the list error with
+   * Retry rather than guessing (it must not offer setup to an account that
+   * already has businesses).
    */
   async function continueAfterAuth(client: SupabaseClient, uid: string) {
     leaveGuestMode();
+    // A fresh sign-in decides by the device memory (cookie) alone: a tab
+    // memory left by an earlier session in this tab must not override it.
+    forgetTabBusiness();
     setUserId(uid);
-    const { data: active } = await client
-      .from('business_members')
-      .select('id')
-      .eq('status', 'active')
-      .is('deleted_at', null)
-      .limit(1);
-    if (active && active.length > 0) {
-      goToApp();
+    const { usable, error } = await listUsableBusinesses(client, uid);
+    if (error) {
+      setStep('load_error');
       return;
     }
-    const { data: owned } = await client
-      .from('businesses')
-      .select('id')
-      .eq('owner_user_id', uid)
-      .is('deleted_at', null)
-      .limit(1);
-    if (owned && owned.length > 0) {
+    if (usable.length > 0 && createIntent) {
+      router.push(CREATE_BUSINESS_ROUTE);
+      return;
+    }
+    if (usable.length >= 2) {
+      const remembered = readActiveBusinessCookie();
+      if (remembered && usable.some((u) => u.business.id === remembered)) {
+        goToApp();
+        return;
+      }
+      router.push(CHOOSE_BUSINESS_ROUTE);
+      return;
+    }
+    if (usable.length === 1) {
       goToApp();
       return;
     }
@@ -245,10 +270,12 @@ export default function SignInForm() {
     if (!supabase) {
       return;
     }
-    await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    });
+    // Back to the app root (which asks which business with 2+), or straight
+    // to Create new business when guest mode sent the user here to create one.
+    const redirectTo = createIntent
+      ? `${window.location.origin}/${locale}${CREATE_BUSINESS_ROUTE}`
+      : window.location.origin;
+    await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
   }
 
   /** "Try without an account": local-only guest mode (see lib/guest). */
@@ -263,59 +290,14 @@ export default function SignInForm() {
     setStep('setup');
   }
 
-  async function handleSetupSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setNotice(null);
+  /** Retry after a failed business lookup (load_error step). */
+  async function handleRetryLookup() {
+    if (!supabase || !userId) {
+      return;
+    }
     setSubmitting(true);
     try {
-      const businessType = t(`onboarding.business_type.${bizTypeKey}`);
-      if (setupForGuest) {
-        await seedGuestBusiness(
-          {
-            name: bizName.trim(),
-            businessType,
-            address: bizAddress.trim() || null,
-            ownerName: ownerName.trim(),
-          },
-          (key) => t(key),
-        );
-        goToApp();
-        return;
-      }
-      if (!supabase || !userId) {
-        return;
-      }
-      const businessId = crypto.randomUUID();
-      const { error: bizError } = await supabase.from('businesses').insert({
-        id: businessId,
-        name: bizName.trim(),
-        business_type: businessType,
-        address: bizAddress.trim() || null,
-        owner_name: ownerName.trim(),
-        owner_user_id: userId,
-      });
-      if (bizError) {
-        setNotice({ severity: 'error', text: t('onboarding.create.error') });
-        return;
-      }
-      const { error: memberError } = await supabase.from('business_members').insert({
-        id: crypto.randomUUID(),
-        business_id: businessId,
-        invited_email: email,
-        user_id: userId,
-        display_name: ownerName.trim(),
-        is_owner: true,
-        status: 'active',
-        permissions: {},
-      });
-      if (memberError) {
-        setNotice({ severity: 'error', text: t('onboarding.create.error') });
-        return;
-      }
-      // Built-in event-type presets (best effort — never blocks sign-up;
-      // reads fall back to the static template while migration 006 lags).
-      await seedEventTypes(supabase, businessId, (key) => t(key));
-      goToApp();
+      await continueAfterAuth(supabase, userId);
     } finally {
       setSubmitting(false);
     }
@@ -343,6 +325,7 @@ export default function SignInForm() {
               </Typography>
 
               {!configured && <Alert severity="warning">{t('auth.sign_in.not_configured')}</Alert>}
+              {createIntent && <Alert severity="info">{t('business.switcher.create_needs_account')}</Alert>}
               {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
 
               <TextField
@@ -447,8 +430,18 @@ export default function SignInForm() {
                 {t('onboarding.create.title')}
               </Button>
             </Stack>
+          ) : step === 'load_error' ? (
+            <Stack spacing={2}>
+              <Typography variant="h5" component="h1" color="primary" textAlign="center">
+                {t('common.app_name')}
+              </Typography>
+              <Alert severity="error">{t('business.list.load_error')}</Alert>
+              <Button variant="contained" onClick={handleRetryLookup} disabled={submitting}>
+                {submitting ? t('common.state.loading') : t('common.action.retry')}
+              </Button>
+            </Stack>
           ) : (
-            <Stack spacing={2} component="form" onSubmit={handleSetupSubmit}>
+            <Stack spacing={2}>
               <Typography variant="h5" component="h1" color="primary" textAlign="center">
                 {t('common.app_name')}
               </Typography>
@@ -459,42 +452,16 @@ export default function SignInForm() {
               {setupForGuest && <Alert severity="info">{t('guest.banner.message')}</Alert>}
               {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
 
-              <TextField
-                label={t('onboarding.create.name_label')}
-                value={bizName}
-                onChange={(e) => setBizName(e.target.value)}
-                required
-                disabled={submitting}
-              />
-              <TextField
-                select
-                label={t('onboarding.create.type_label')}
-                value={bizTypeKey}
-                onChange={(e) => setBizTypeKey(e.target.value as (typeof BUSINESS_TYPE_KEYS)[number])}
-                disabled={submitting}
-              >
-                {BUSINESS_TYPE_KEYS.map((key) => (
-                  <MenuItem key={key} value={key}>
-                    {t(`onboarding.business_type.${key}`)}
-                  </MenuItem>
-                ))}
-              </TextField>
-              <TextField
-                label={t('onboarding.create.address_label')}
-                value={bizAddress}
-                onChange={(e) => setBizAddress(e.target.value)}
-                disabled={submitting}
-              />
-              <TextField
-                label={t('onboarding.create.owner_label')}
-                value={ownerName}
-                onChange={(e) => setOwnerName(e.target.value)}
-                required
-                disabled={submitting}
-              />
-              <Button type="submit" variant="contained" disabled={submitting}>
-                {submitting ? t('common.state.loading') : t('onboarding.create.submit')}
-              </Button>
+              {setupForGuest ? (
+                <CreateBusinessForm mode="guest" onCreated={goToApp} />
+              ) : (
+                <CreateBusinessForm
+                  mode="account"
+                  supabase={supabase}
+                  owner={userId ? { userId, email } : null}
+                  onCreated={goToApp}
+                />
+              )}
             </Stack>
           )}
         </CardContent>

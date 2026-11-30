@@ -25,10 +25,21 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createClient } from '@/lib/supabase/client';
-import { readActiveBusinessCookie, resolveActiveBusiness, type UsableBusiness } from './activeBusiness';
+import {
+  readActiveBusinessCookie,
+  readTabBusiness,
+  resolveActiveBusiness,
+  writeTabBusiness,
+  type UsableBusiness,
+} from './activeBusiness';
 
 export const NO_SESSION = 'no session';
 export const NO_BUSINESS = 'no business';
+
+/** A real lookup failure (offline, query error) — not "signed out" or "no usable business". */
+export function isLoadFailure(error: string | null): boolean {
+  return error !== null && error !== NO_SESSION && error !== NO_BUSINESS;
+}
 
 export interface ActiveBusinessState {
   /** Guarded browser client — null when Supabase env vars are missing. */
@@ -92,12 +103,19 @@ function mergeResolution(prev: Resolved, next: Resolved): Resolved {
   return same(prev, merged) ? prev : merged;
 }
 
-function useActiveBusinessLoader(enabled: boolean): ActiveBusinessState {
+/**
+ * `enabled` false = an idle hook (a provider above answers). `tabScoped` (the
+ * BusinessProvider only) reads and keeps this tab's business memory; the
+ * standalone loaders (isolated components, the Choose a business page) never
+ * write it, so the picker's default cannot pin a tab.
+ */
+function useActiveBusinessLoader(enabled: boolean, tabScoped = false): ActiveBusinessState {
   const supabase = useMemo(() => (enabled ? createClient() : null), [enabled]);
   const pathname = usePathname();
   const [state, setState] = useState<Resolved>(IDLE);
   const [nonce, setNonce] = useState(0);
-  const currentIdRef = useRef<string | null>(null);
+  // Seeded from this tab's memory so a remount keeps the tab's business.
+  const currentIdRef = useRef<string | null>(enabled && tabScoped ? readTabBusiness() : null);
   const refresh = useCallback(() => setNonce((n) => n + 1), []);
 
   useEffect(() => {
@@ -130,14 +148,18 @@ function useActiveBusinessLoader(enabled: boolean): ActiveBusinessState {
   }, [enabled, supabase, nonce, pathname]);
 
   useEffect(() => {
-    currentIdRef.current = state.active?.business.id ?? null;
-  }, [state.active]);
+    const id = state.active?.business.id ?? null;
+    currentIdRef.current = id;
+    if (enabled && tabScoped && id) {
+      writeTabBusiness(id);
+    }
+  }, [enabled, tabScoped, state.active]);
 
   return useMemo(() => ({ ...state, supabase, refresh }), [state, supabase, refresh]);
 }
 
 export function BusinessProvider({ children }: { children: ReactNode }) {
-  const value = useActiveBusinessLoader(true);
+  const value = useActiveBusinessLoader(true, true);
   return <BusinessContext.Provider value={value}>{children}</BusinessContext.Provider>;
 }
 

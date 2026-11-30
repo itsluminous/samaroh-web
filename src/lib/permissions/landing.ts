@@ -5,10 +5,12 @@
  * lands on the first section the member can actually see in that business (a
  * member without `booking.view` must not land on the hidden Booking tab).
  * Every degraded path (no Supabase, no session — incl. guest mode, no usable
- * business, query failure) falls back to `/booking`, the §4.1 home tab.
+ * business, query failure) falls back to `/booking`, the §4.1 home tab. With
+ * 2+ usable businesses and no usable cookie it is `/business/choose`.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveActiveBusiness } from '@/lib/business/activeBusiness';
+import { CHOOSE_BUSINESS_ROUTE } from '@/lib/business/routes';
 import { normalizePermissions } from './permissions';
 import { firstVisibleSection } from './visibility';
 
@@ -27,7 +29,15 @@ export async function resolveLandingHref(
     if (!userId) {
       return HOME;
     }
-    const { active } = await resolveActiveBusiness(db, userId, activeBusinessCookie);
+    const { usable, active } = await resolveActiveBusiness(db, userId, activeBusinessCookie);
+    // 2+ usable businesses and no usable remembered choice: Choose a business
+    // first (multi-business). Covers every way into the app root that skips
+    // the password sign-in form — the Google return, the sign-up
+    // confirmation link, the installed app's start URL, an account that
+    // predates the switcher — and never fires with a valid cookie.
+    if (usable.length >= 2 && !usable.some((u) => u.business.id === activeBusinessCookie)) {
+      return CHOOSE_BUSINESS_ROUTE;
+    }
     if (!active || active.isOwner) {
       return HOME;
     }

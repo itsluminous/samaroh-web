@@ -4,6 +4,95 @@ Contract clarifications and notable implementation decisions, newest first.
 (The product spec stays the source of truth; entries here record how this
 repo interprets it where the spec leaves web-specific latitude.)
 
+## 2026-11-30 — Multi-business: title-bar switcher, sign-in picker, Create new business
+
+- **Owner requirement** (kupraki, verbatim): "Please add multi account option. Currently a
+  Samaroh user can access only one business associated with their account. On first time
+  login, user should have option to choose business they want to load. Once business is
+  loaded, they should be able to click on the business name in top to show account picker
+  popup. In case they have just one account, they should see option to create new business
+  in popup (this means that there is always an option at last in the popup to create a new
+  business)". Design: Option B of the multi-business mockups ("Bottom sheet / dialog, Create
+  pinned"), kupraki's pick. Builds on the resolver entry below; strings and help tasks are
+  shared `51a4d99` (`business.*`, `sign_in.choose_business`, `app_shell.switch_business` /
+  `create_business`), unchanged here.
+- **Switcher.** `src/components/business/BusinessSwitcher.tsx`: the AppShell title is the
+  business name as a button (▾, accessible name `business.switcher.open`, `aria-haspopup`)
+  on every layout, single-module included; with no business (signed out, loading, guest
+  without one) it stays the plain app name. It opens a MUI `Dialog` (`maxWidth="xs"`), a
+  bottom `Drawer` below `sm`: title + Close, the usable businesses in the resolver's order
+  (owned first, then by name), Create new business pinned as the footer — always last and
+  always visible, so a one-business account sees its business plus Create. Rows
+  (`BusinessList.tsx`, shared with the picker) are two-line: the name wraps, the second line
+  is the role (`menu.members.owner_badge` for owner/co-owner, `business.role.member`) or
+  `business.switcher.role_current`; the current row is tinted, checked and `aria-current`.
+  Picking the current one closes; another calls `setActiveBusiness(id, '/<locale>')`
+  (cookie + full reload; the root redirect lands on that business's first visible section)
+  and a one-shot `business.switcher.switched` snackbar confirms it after the reload
+  (sessionStorage flag, shown only if the reloaded business is the one picked).
+- **A tab keeps its business.** `resolveActiveBusiness` now prefers the business already
+  active in the tab over the cookie (`pickActiveBusiness(usable, currentId, cookieId)`;
+  supersedes the cookie-first order of the entry below), and the `BusinessProvider` seeds
+  that preference from a per-tab sessionStorage memory (`samaroh.business.tab`, written on
+  every resolution and by `setActiveBusiness`, forgotten at sign-out). Switching in one tab
+  rewrites the shared cookie; another open tab keeps working on its business, also across
+  a remount of the `(app)` layout (locale change, back from `/business/new`), until it
+  switches itself. Staying on the current business in the switcher re-points the cookie
+  at it when another tab had moved it (`rememberActiveBusiness`, no reload). The
+  standalone loaders (Choose a business page, isolated components) never write the memory.
+- **Sign-in.** `SignInForm.continueAfterAuth` counts the usable set (`listUsableBusinesses`,
+  replacing the "any active row / any owned row" checks): 2+ and the cookie is not one of
+  them → `/business/choose`; 1, or 2+ with a usable cookie → the app through the locale
+  root (it now pushes `/`, not `/booking`, so the member lands on their first visible
+  section like every other way in); 0 → the unchanged invitations / create fork. A fresh
+  sign-in (opening the sign-in page) forgets the tab memory first, so the cookie alone
+  decides. The Google button returns to `/business/new` when it was reached from guest
+  mode's Create (the Google flow itself stays the stub of the Google entry: no
+  `/auth/callback` code exchange yet, and that URL must be on the Supabase redirect
+  allowlist or it falls back to the root). A failed lookup shows `business.list.load_error` with Retry
+  (it no longer falls through to create-business). The server root (`resolveLandingHref`)
+  applies the same rule, so every entry that skips the password form — the Google return,
+  the sign-up confirmation link, the installed app's `start_url` `/`, an account that
+  predates the switcher — asks once too. A valid cookie never asks (plain relaunch).
+- **Choose a business** (`/business/choose`, `ChooseBusinessScreen`): outside the app shell
+  like sign-in; the same rows as a full page, nothing current, Create new business last.
+- **Sign-out clears the remembered business.** `/auth/sign-out` expires `samaroh_business`
+  (Path=/) next to the guest flag, so the next sign-in on the device chooses again. Both
+  are expired with `Max-Age=0` AND an epoch `Expires`: when `supabase.auth.signOut()` has
+  written through `cookies()`, Next.js 15 re-parses the response's Set-Cookie headers and
+  drops a zero Max-Age (its `compact` strips falsy values), so a Max-Age-only deletion
+  went out as an empty session cookie (seen against a local fake Supabase; the guest flag
+  had the same latent defect, harmless because its value no longer read `1`).
+- **Create new business** (`/business/new`, `CreateBusinessScreen`): the create form is
+  extracted from SignInForm into `CreateBusinessForm` (same `onboarding.create.*` keys;
+  SignInForm's setup step uses it for the account and guest cases) and the write into
+  `createOwnedBusiness` (business, active owner row, event-type presets — unchanged rows).
+  On success the new id becomes the cookie and the app reloads into it. Online only, as
+  before. A form keeps its business and owner-row ids across retries and treats a unique
+  violation (23505) as already written (then updating the business row to the form's
+  current fields), so a retry after a half-landed attempt (business row in, owner row or
+  a response lost) completes that business instead of creating a second one. Cancel goes
+  to the app root (`router.replace('/')`, never browser history), first re-pointing the
+  cookie at this tab's business when the account can still use it. Guest mode (one on-device business): Create goes to
+  `/sign-in?intent=create_business`, which shows `business.switcher.create_needs_account`;
+  an account with businesses then goes straight to `/business/new`. On a build without
+  Supabase the create page shows the not-configured notice instead of a sign-in button
+  that cannot work. The phone drawer is lifted to `zIndex.modal` (a temporary Drawer sits
+  below the AppBar otherwise), so its backdrop covers the title bar. View-only members see
+  Create too (RLS lets any account own a business).
+- **Call sites.** `AppShell` ← `(app)` layout (now renders `BusinessSwitcher`);
+  `BusinessRows` / `CreateBusinessRow` ← `BusinessSwitcher`, `ChooseBusinessScreen`;
+  `CreateBusinessForm` ← `SignInForm`, `CreateBusinessScreen`; `resolveActiveBusiness` ←
+  `BusinessProvider`, `resolveLandingHref` (no `currentId` there, unchanged).
+- **Tests.** Feature, not a defect: no red-first test. `business-switcher` (3 businesses in
+  en/hi/hi-Latn: order, current marked, pending invite absent, Create last; 1 business +
+  Create last; switch via the setter; current closes; snackbar once; guest Create → sign-in;
+  single-module layout; phone drawer), `sign-in-business-picker` (2+ → picker, usable /
+  unusable cookie, 1 → app, 0 → create, lookup error + Retry, intent), `business-pages`
+  (picker page, create page account/guest/failure), `sign-out-clears-business`,
+  `active-business-resolution` (another tab's switch does not move this tab), updated
+  `app-shell-business-name`, `sign-in-join`. e2e `e2e/business-switcher.spec.ts`.
+
 ## 2026-11-30 — Help moves into the Menu; no title-bar `?` (shared D15 amendment)
 
 - **Owner requirement** (kupraki, verbatim): "move the help icon to be inside three dot

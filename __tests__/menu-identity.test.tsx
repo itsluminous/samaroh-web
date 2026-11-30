@@ -3,7 +3,8 @@
  * session email under the localized "Signed in as" label, and the localized
  * "Not signed in" state in guest mode or without a session.
  */
-import { fireEvent, render, screen } from '@testing-library/react';
+import 'fake-indexeddb/auto';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import en from '../messages/en.json';
 import hi from '../messages/hi.json';
@@ -105,6 +106,20 @@ describe('MenuIdentityRow', () => {
     expect(screen.getByText(en.menu.sign_out.confirm_title)).toBeInTheDocument();
     expect(screen.getByText(en.menu.sign_out.confirm_message)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: en.menu.sign_out.confirm_action })).toBeInTheDocument();
+  });
+
+  it('confirming sign-out forgets this tab\'s business before posting (the route expires the cookie)', async () => {
+    mockCreateRemoteClient.mockReturnValue(clientWithUser({ email: 'owner@example.com' }));
+    const submit = jest.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => undefined);
+    window.sessionStorage.setItem('samaroh.business.tab', 'biz-1');
+    renderRow();
+    await screen.findByText('owner@example.com');
+    fireEvent.click(screen.getByRole('button', { name: en.menu.identity.sign_out }));
+    fireEvent.click(screen.getByRole('button', { name: en.menu.sign_out.confirm_action }));
+    expect(window.sessionStorage.getItem('samaroh.business.tab')).toBeNull();
+    await waitFor(() => expect(submit).toHaveBeenCalled());
+    expect((submit.mock.contexts[0] as HTMLFormElement).getAttribute('action')).toBe('/auth/sign-out');
+    submit.mockRestore();
   });
 
   it('not signed in: no sign-out icon — the Sign in link (guest-mode counterpart) instead', async () => {

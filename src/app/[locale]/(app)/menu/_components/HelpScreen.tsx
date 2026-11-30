@@ -12,7 +12,8 @@
  * member who lacks the capability; degraded modes (Supabase unconfigured,
  * guest, membership still loading) fail open like the app chrome does.
  *
- * `?hl=<screenId>` (from the title-bar "Help for this screen" button) scrolls
+ * `?hl=<screenId>` (from the Menu's Help row, carrying the screen the Menu was
+ * opened from) scrolls
  * to and briefly tints that screen's section — the same `hl` mechanism menu
  * search uses, so the hook and ids are shared.
  */

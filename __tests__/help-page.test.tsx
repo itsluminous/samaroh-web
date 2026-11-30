@@ -8,9 +8,12 @@
  *   3. Permission gating — a member lacking a capability does not see the
  *      gated task/screen at all (hide-not-grey: no .Mui-disabled anywhere).
  *   4. Search filters live; the clear button restores the full guide.
- *   5. Menu home has the Help row; the app shell carries the contextual
- *      "Help for this screen" button (→ /menu/help?hl=<screen>) left of the
- *      kebab, and a <link rel="help"> to the public page of the current screen.
+ *   5. Help lives in the Menu (owner decision 2026-11-30): the title bar has
+ *      NO help button; the kebab and the rail's Menu item carry the screen they
+ *      are opened from (`/menu?from=<screen>`), and the Menu's Help row (and its
+ *      search result) opens /menu/help?hl=<that screen>, or the guide top when
+ *      there is no valid origin. The shell keeps a <link rel="help"> to the
+ *      public page of the current screen.
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ThemeProvider } from '@mui/material/styles';
@@ -223,10 +226,12 @@ describe('Help page renders the guide in the UI language', () => {
 });
 
 describe('entry points', () => {
-  it('Menu home lists the Help row (shared common.menu.help) between Members and About, linking to /menu/help', () => {
+  /** Href of the Menu home's Help row. */
+  const helpRowHref = (label: string) => screen.getByText(label, { selector: '.MuiListItemText-primary' }).closest('a')!.getAttribute('href');
+
+  it('Menu home opened without an origin: the Help row (shared common.menu.help) sits between Members and About and opens the guide top', () => {
     withProviders(<MenuHome title={en.menu.home.title} />);
-    const row = screen.getByText(en.common.menu.help).closest('a')!;
-    expect(row).toHaveAttribute('href', '/menu/help');
+    expect(helpRowHref(en.common.menu.help)).toBe('/menu/help');
     expect(screen.getByText(en.menu.help.subtitle)).toBeInTheDocument();
     const titles = Array.from(document.querySelectorAll('.MuiListItemText-primary')).map((el) => el.textContent);
     const members = titles.indexOf(en.menu.section.members);
@@ -236,10 +241,33 @@ describe('entry points', () => {
     expect(help).toBeLessThan(about);
   });
 
-  it('Menu home (hi): Help row title comes from the hi catalog', () => {
-    withProviders(<MenuHome title={hi.menu.home.title} />, 'hi', hi as Messages);
-    expect(screen.getByText(hi.common.menu.help).closest('a')).toHaveAttribute('href', '/menu/help');
+  for (const [locale, messages] of [
+    ['en', en],
+    ['hi', hi as Messages],
+    ['hi-Latn', hiLatn as Messages],
+  ] as const) {
+    it(`Menu home (${locale}) opened from Inventory masterlist: the Help row opens help for that screen`, () => {
+      window.history.replaceState(null, '', '/menu?from=inventory_masterlist');
+      withProviders(<MenuHome title={messages.menu.home.title} />, locale, messages);
+      expect(helpRowHref(messages.common.menu.help)).toBe('/menu/help?hl=inventory_masterlist');
+    });
+  }
+
+  it('Menu search: the Help result goes where the Help row goes', () => {
+    window.history.replaceState(null, '', '/menu?from=files');
+    withProviders(<MenuHome title={en.menu.home.title} />);
+    fireEvent.change(screen.getByLabelText(en.menu.search.placeholder), { target: { value: en.common.menu.help } });
+    const result = screen.getAllByRole('link').find((a) => a.textContent?.startsWith(en.common.menu.help))!;
+    expect(result).toHaveAttribute('href', '/menu/help?hl=files');
   });
+
+  for (const from of ['not_a_screen', '%22%3E%3Cscript%3E', 'booking_calendar%26x%3D1', '']) {
+    it(`Menu home with an unknown origin (from=${from || '<empty>'}): Help falls back to the guide top`, () => {
+      window.history.replaceState(null, '', `/menu?from=${from}`);
+      withProviders(<MenuHome title={en.menu.home.title} />);
+      expect(helpRowHref(en.common.menu.help)).toBe('/menu/help');
+    });
+  }
 
   for (const [path, screenId] of [
     ['/booking', 'booking_calendar'],
@@ -248,32 +276,54 @@ describe('entry points', () => {
     ['/files/a/b', 'files'],
     ['/menu/settings/sync', 'settings'],
   ] as const) {
-    it(`app shell on ${path}: "Help for this screen" → /menu/help?hl=${screenId}, left of the kebab, with <link rel="help">`, () => {
+    it(`app shell on ${path}: no help button in the title bar; kebab + rail Menu → /menu?from=${screenId}; <link rel="help"> kept`, () => {
       mockPathname = path;
       withProviders(
         <AppShell>
           <div />
         </AppShell>,
       );
-      const help = screen.getByLabelText(en.menu.help.for_this_screen);
-      expect(help).toHaveAttribute('href', `/menu/help?hl=${screenId}`);
-      const toolbar = help.closest('.MuiToolbar-root')!;
-      // Kebab stays the last toolbar control (pinned by kebab-menu.test); help sits just before it.
       const kebab = document.querySelector('[data-testid="MoreVertIcon"]')!.closest('a')!;
+      const toolbar = kebab.closest('.MuiToolbar-root')!;
+      // The title bar is business name, sync indicator, kebab — and nothing for help.
+      expect(within(toolbar as HTMLElement).queryByLabelText(en.menu.help.for_this_screen)).not.toBeInTheDocument();
+      expect(toolbar.querySelector('[data-testid="HelpOutlineIcon"]')).toBeNull();
+      expect(toolbar.querySelector(`a[href^="/menu/help"]`)).toBeNull();
       expect(toolbar.lastElementChild).toBe(kebab);
-      expect(help.nextElementSibling).toBe(kebab);
-      expect(kebab).toHaveAttribute('href', '/menu');
-      // Public-guide metadata for this screen, in the UI language.
+      expect(kebab).toHaveAttribute('href', `/menu?from=${screenId}`);
+      // Desktop rail: the Menu item carries the same origin.
+      const railMenu = within(screen.getAllByRole('navigation')[0]!).getByText(en.common.nav.menu).closest('a')!;
+      expect(railMenu).toHaveAttribute('href', `/menu?from=${screenId}`);
+      // Public-guide metadata for this screen, in the UI language (unchanged).
       const link = document.head.querySelector('link[rel="help"]') ?? document.querySelector('link[rel="help"]');
       expect(link).toHaveAttribute('href', publicHelpUrl('en', screenId));
     });
   }
 
+  it('app shell on the Menu home: the Menu links do not navigate, so the origin the Menu was opened with survives a tap', () => {
+    mockPathname = '/menu';
+    withProviders(
+      <AppShell>
+        <div />
+      </AppShell>,
+    );
+    const kebab = document.querySelector('[data-testid="MoreVertIcon"]')!.closest('a')!;
+    expect(kebab).toHaveAttribute('href', '/menu');
+    expect(fireEvent.click(kebab)).toBe(false); // default prevented
+    const railMenu = within(screen.getAllByRole('navigation')[0]!).getByText(en.common.nav.menu).closest('a')!;
+    expect(fireEvent.click(railMenu)).toBe(false);
+    // Modifier / middle clicks keep the browser's open-in-new-tab behaviour.
+    expect(fireEvent.click(kebab, { ctrlKey: true })).toBe(true);
+    expect(fireEvent.click(kebab, { metaKey: true })).toBe(true);
+    expect(fireEvent.click(railMenu, { shiftKey: true })).toBe(true);
+    expect(fireEvent.click(kebab, { button: 1 })).toBe(true);
+  });
+
   for (const [locale, messages] of [
     ['hi', hi as Messages],
     ['hi-Latn', hiLatn as Messages],
   ] as const) {
-    it(`app shell on the Help page itself (${locale}): no contextual button, rel=help points at the ${locale} index`, () => {
+    it(`app shell on the Help page itself (${locale}): no help button, Menu links without an origin, rel=help points at the ${locale} index`, () => {
       mockPathname = '/menu/help';
       withProviders(
         <AppShell>
@@ -283,6 +333,9 @@ describe('entry points', () => {
         messages,
       );
       expect(screen.queryByLabelText(messages.menu.help.for_this_screen)).not.toBeInTheDocument();
+      const kebab = document.querySelector('[data-testid="MoreVertIcon"]')!.closest('a')!;
+      expect(kebab).toHaveAttribute('href', '/menu');
+      expect(fireEvent.click(kebab)).toBe(true); // a real navigation back to the Menu home
       const link = document.head.querySelector('link[rel="help"]') ?? document.querySelector('link[rel="help"]');
       expect(link).toHaveAttribute('href', publicHelpUrl(locale, null));
       expect(link).toHaveAttribute('href', `${HELP_GUIDE.site.baseUrl}${locale}/index.html`);

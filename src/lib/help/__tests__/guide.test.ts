@@ -18,6 +18,8 @@ import {
   canSeeHelpEntry,
   filterGuideForWeb,
   helpRouteFor,
+  menuOriginFromSearch,
+  menuRouteFrom,
   helpSectionDomId,
   publicHelpUrl,
   resolveWebRoute,
@@ -276,6 +278,23 @@ describe('route ↔ screen mapping and URL builders', () => {
     expect(helpRouteFor('files')).toBe('/menu/help?hl=files');
     expect(helpRouteFor(null)).toBe('/menu/help');
     expect(helpSectionDomId('files')).toBe('hl-files');
+  });
+
+  it('the Menu route carries its origin screen as ?from=, and only guide screen ids are read back', () => {
+    expect(menuRouteFrom('booking_calendar')).toBe('/menu?from=booking_calendar');
+    expect(menuRouteFrom(null)).toBe('/menu');
+    expect(menuOriginFromSearch('?from=booking_calendar')).toBe('booking_calendar');
+    expect(menuOriginFromSearch('?hl=identity&from=files')).toBe('files');
+    expect(menuOriginFromSearch('')).toBeNull();
+    expect(menuOriginFromSearch('?from=')).toBeNull();
+    expect(menuOriginFromSearch('?from=not_a_screen')).toBeNull();
+    expect(menuOriginFromSearch('?from=%3Cscript%3E')).toBeNull();
+    expect(menuOriginFromSearch('?from=files%26hl%3Dx')).toBeNull();
+    // Every route the shell can report is a guide id, so every Menu link round-trips.
+    for (const path of ['/booking', '/expenses/p1', '/inventory/i1', '/notes', '/files/x', '/menu/settings', '/menu/members', '/menu/reports', '/menu/about']) {
+      const id = screenIdForPath(path)!;
+      expect(menuOriginFromSearch(menuRouteFrom(id).slice('/menu'.length))).toBe(id);
+    }
   });
 
   it('the filtered guide keeps the original screen order', () => {

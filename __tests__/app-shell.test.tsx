@@ -38,8 +38,10 @@ beforeEach(() => {
   mockUseMembership.mockReturnValue(membership());
 });
 
+// The browser path carries the active locale prefix (next-intl strips it).
+let mockLocale = 'en';
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/en/booking',
+  usePathname: () => `/${mockLocale}/booking`,
   useRouter: () => ({
     push: jest.fn(),
     replace: jest.fn(),
@@ -65,6 +67,7 @@ function kebabLink(): HTMLAnchorElement {
 }
 
 function renderShell(locale: string, messages: Messages, children: ReactNode = null) {
+  mockLocale = locale;
   return render(
     <NextIntlClientProvider locale={locale} messages={messages}>
       <AppShell>{children}</AppShell>
@@ -97,8 +100,9 @@ describe('AppShell', () => {
       // nav; Menu is rail-only (its mobile entry is the title-bar kebab).
       expect(screen.getAllByText(label).length).toBeGreaterThanOrEqual(label === menuLabel ? 1 : 2);
     }
-    // The kebab is a localized link to the Menu route.
-    expect(kebabLink()).toHaveAttribute('href', `/${locale}/menu`);
+    // The kebab is a localized link to the Menu route, carrying the screen it
+    // is opened from (the Menu's Help row opens help for it).
+    expect(kebabLink()).toHaveAttribute('href', `/${locale}/menu?from=booking_calendar`);
   });
 
   it('has no sign-out icon in the title bar (sign-out lives on the Menu identity row)', () => {
@@ -114,7 +118,7 @@ describe('AppShell', () => {
     const barLabels = Array.from(document.querySelectorAll('.MuiBottomNavigationAction-root')).map((el) => el.textContent);
     expect(barLabels).not.toContain(en.common.nav.menu);
     const kebab = kebabLink();
-    expect(kebab).toHaveAttribute('href', '/en/menu');
+    expect(kebab).toHaveAttribute('href', '/en/menu?from=booking_calendar');
     expect(kebab).toHaveAccessibleName(en.common.nav.menu);
     // Rail: Menu is the last entry.
     const rail = screen.getAllByRole('navigation')[0]!;
@@ -151,7 +155,7 @@ describe('AppShell nav visibility (§3)', () => {
   const countNav = (key: keyof typeof en.common.nav) => screen.queryAllByText(navLabel(key)).length;
   /** Menu: rail text + title-bar kebab link (never a bottom-bar tab). */
   const menuReachable = () =>
-    countNav('menu') >= 1 && kebabLink().getAttribute('href') === '/en/menu';
+    countNav('menu') >= 1 && kebabLink().getAttribute('href') === '/en/menu?from=booking_calendar';
 
   function renderWith(permissions: MemberPermissions, overrides: Record<string, unknown> = {}) {
     mockUseMembership.mockReturnValue(

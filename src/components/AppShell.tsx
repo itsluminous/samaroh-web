@@ -1,6 +1,5 @@
 'use client';
 
-import HelpOutlineIcon from '@mui/icons-material/HelpOutline';
 import MenuIcon from '@mui/icons-material/Menu';
 import MoreVertIcon from '@mui/icons-material/MoreVert';
 import AppBar from '@mui/material/AppBar';
@@ -19,12 +18,12 @@ import Toolbar from '@mui/material/Toolbar';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useTranslations } from 'next-intl';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import HelpLink from '@/components/HelpLink';
 import { resolveNavLayout } from '@/components/navSections';
 import SyncIndicator from '@/components/SyncIndicator';
 import { Link, usePathname } from '@/i18n/navigation';
-import { helpRouteFor, screenIdForPath } from '@/lib/help/guide';
+import { menuRouteFrom, screenIdForPath } from '@/lib/help/guide';
 import { useFitText } from '@/lib/hooks/useFitText';
 import { useMembership } from '@/lib/permissions/useMembership';
 
@@ -64,14 +63,22 @@ export default function AppShell({ children }: { children: ReactNode }) {
   // truncating hard; past the floor the ellipsis takes over.
   const titleRef = useFitText<HTMLHeadingElement>(title);
   const menuLabel = t(MENU_SECTION.labelKey);
-  // Contextual help (Android parity: the kebab's "Help for this screen"
-  // entry). The web kebab is a direct link to Menu by owner decision, so the
-  // entry is its own ? button right beside it, on every width; it opens the
-  // Help page scrolled to the current screen's section (index when the route
-  // has none). Hidden on the Help page itself.
-  const helpScreenId = screenIdForPath(pathname);
-  const onHelpPage = pathname === '/menu/help' || pathname.startsWith('/menu/help/');
-  const helpLabel = t('menu.help.for_this_screen');
+  // Help lives in the Menu (owner decision 2026-11-30, Android parity — no
+  // title-bar help button). Every Menu link (kebab and rail item) carries the
+  // screen it is opened from as `?from=<screenId>`; the Menu's Help row opens
+  // the guide at that screen's section. On the Menu home itself the links do
+  // not navigate, so the origin it was opened with survives a tap.
+  const onMenuHome = pathname === MENU_SECTION.href;
+  const menuHref = onMenuHome ? MENU_SECTION.href : menuRouteFrom(screenIdForPath(pathname));
+  const hrefFor = (href: string) => (href === MENU_SECTION.href ? menuHref : href);
+  // Only a plain primary click stays put: Ctrl/Cmd/Shift/middle clicks keep the
+  // browser's open-in-new-tab/window behaviour.
+  const stayOnMenuHome = (event: MouseEvent) => {
+    const plainClick = event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+    if (onMenuHome && plainClick) {
+      event.preventDefault();
+    }
+  };
 
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh' }}>
@@ -99,13 +106,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
             {title}
           </Typography>
           <SyncIndicator />
-          {onHelpPage ? null : (
-            <Tooltip title={helpLabel}>
-              <IconButton component={Link} href={helpRouteFor(helpScreenId)} aria-label={helpLabel} color="default">
-                <HelpOutlineIcon />
-              </IconButton>
-            </Tooltip>
-          )}
           {/* No language switcher and NO sign-out here (Android parity): the
               language picker lives at Menu → Settings → Language, sign-out on
               the Menu identity row (guest mode: its Sign in action) — both
@@ -118,7 +118,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
           <Tooltip title={menuLabel}>
             <IconButton
               component={Link}
-              href={MENU_SECTION.href}
+              href={menuHref}
+              onClick={stayOnMenuHome}
               aria-label={menuLabel}
               aria-current={menuActive ? 'page' : undefined}
               color={menuActive ? 'primary' : 'default'}
@@ -148,7 +149,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
               <ListItem key={section.key} disablePadding>
                 <ListItemButton
                   component={Link}
-                  href={section.href}
+                  href={hrefFor(section.href)}
+                  onClick={section.href === MENU_SECTION.href ? stayOnMenuHome : undefined}
                   selected={isActive(section.href)}
                   sx={{ borderRadius: 100, mx: 1, my: 0.25 }}
                 >

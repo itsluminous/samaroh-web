@@ -26,7 +26,7 @@ test('mobile: kebab → Menu, Files in the bottom bar, no sign-out icon in the t
   await expect(kebab).toBeVisible();
   // Right-most toolbar control (the sync icon, when it renders — it needs a
   // server — sits to its left; the jest suite pins that order).
-  await expect(banner.locator('.MuiToolbar-root > :last-child')).toHaveAttribute('href', '/en/menu');
+  await expect(banner.locator('.MuiToolbar-root > :last-child')).toHaveAttribute('href', '/en/menu?from=booking_calendar');
 
   // Bottom bar: five module tabs, Files last, no Menu tab.
   const bar = page.locator('.MuiBottomNavigation-root');
@@ -47,7 +47,7 @@ test('mobile: kebab → Menu, Files in the bottom bar, no sign-out icon in the t
 
   // Kebab opens the Menu page with its search field and rows.
   await kebab.click();
-  await expect(page).toHaveURL(/\/en\/menu$/);
+  await expect(page).toHaveURL(/\/en\/menu\?from=files$/);
   await expect(page.getByRole('heading', { name: msg('en', 'menu.home.title') })).toBeVisible();
   await expect(page.getByLabel(msg('en', 'menu.search.placeholder'))).toBeVisible();
   for (const key of ['settings', 'reports', 'about']) {
@@ -65,7 +65,7 @@ test('mobile guest: kebab → Menu shows Sign in on the identity row (no sign-ou
   await page.waitForURL(/\/en\/booking/);
 
   await page.getByRole('banner').getByRole('link', { name: msg('en', 'common.nav.menu') }).click();
-  await expect(page).toHaveURL(/\/en\/menu$/);
+  await expect(page).toHaveURL(/\/en\/menu\?from=booking_calendar$/);
   const main = page.getByRole('main');
   await expect(main.getByText(msg('en', 'menu.identity.not_signed_in'))).toBeVisible();
   await expect(page.getByLabel(msg('en', 'menu.identity.sign_out'))).toHaveCount(0);

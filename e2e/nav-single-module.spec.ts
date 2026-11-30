@@ -85,7 +85,7 @@ test.describe('single viewable module', () => {
 
       // Menu: More lists the sole module; tapping it goes back.
       await kebab(page, locale).click();
-      await expect(page).toHaveURL(new RegExp(`/${locale}/menu$`));
+      await expect(page).toHaveURL(new RegExp(`/${locale}/menu\\?from=booking_calendar$`));
       const main = page.getByRole('main');
       await expect(main.getByText(msg(locale, 'files.nav.more_section'), { exact: true })).toBeVisible();
       await page.screenshot({ path: `test-results/nav-single-phone-menu-${locale}.png` });

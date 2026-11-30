@@ -114,8 +114,9 @@ degrade gracefully, middleware skips protection). Never remove that guard.
   `MaskedAmount` (view_amounts masking), `SectionGuard` (route permission
   guard), `SignInForm`, `ServiceWorkerRegistrar`.
 - `src/app/[locale]/(app)/{booking,expenses,inventory,notes,files,menu}/` — the
-  sections (`menu/help` is the in-app user guide; the title bar's `?` button is
-  "Help for this screen" → `/menu/help?hl=<screenId>`, and `HelpLink` emits
+  sections (`menu/help` is the in-app user guide, reached only from the Menu's Help
+  row: the kebab / rail Menu link carries `?from=<screenId>` and the row opens
+  `/menu/help?hl=<screenId>` — no title-bar help button; `HelpLink` emits
   `<link rel="help">` to the public guide page per screen) (inventory includes the per-item detail page with permission-gated
   edit/delete via the shared `MasterItemDialog`; `files/[[...folder]]` is the
   Drive-indexed Files tab — shared design `shared/docs/files-tab-design.md`).

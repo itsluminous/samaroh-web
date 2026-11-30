@@ -153,6 +153,15 @@ describe('resolveNavLayout', () => {
   });
 });
 
+/** Guide screen id of each module's landing route (src/lib/help/guide.ts SCREEN_FOR_PATH). */
+const SCREEN_OF_MODULE = {
+  booking: 'booking_calendar',
+  expenses: 'expenses_home',
+  inventory: 'inventory_stock',
+  notes: 'notes',
+  files: 'files',
+} as const;
+
 describe('AppShell with exactly one viewable module', () => {
   it.each(['booking', 'expenses', 'inventory', 'notes', 'files'] as const)(
     '%s only: no rail, no bottom bar, content in main, kebab → Menu on every width',
@@ -170,7 +179,8 @@ describe('AppShell with exactly one viewable module', () => {
       expect(xsRule(screen.getByRole('main'), 'padding-bottom:calc(10*var(--mui-spacing))')).toBe(false);
 
       const link = kebab();
-      expect(link).toHaveAttribute('href', '/menu');
+      // The kebab remembers the screen it opens the Menu from (Menu → Help).
+      expect(link).toHaveAttribute('href', `/menu?from=${SCREEN_OF_MODULE[mod]}`);
       expect(link).toHaveAccessibleName(en.common.nav.menu);
       expect(hiddenFromMd(link)).toBe(false);
     },

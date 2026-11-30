@@ -4,7 +4,11 @@
  * Menu tab home (§4.4): identity row (who is signed in) followed by the
  * section list — Settings, Reports, Members (owner only), Help, About. Members
  * is hidden (not just disabled) for employees. Help (Android parity) opens the
- * in-app user guide; its title is the shared `common.menu.help` key.
+ * in-app user guide; its title is the shared `common.menu.help` key. It is the
+ * only Help entry (no title-bar button since 2026-11-30): it opens the guide at
+ * the section of the screen the Menu was opened from (`?from=<screenId>`, set
+ * by the kebab / rail link — useMenuHelpOrigin), else at the top. The Help
+ * search result goes to the same place.
  *
  * A search bar on top filters a static localized index of EVERY destination
  * nested under the Menu tab (settings rows, About items, the 10 reports,
@@ -45,7 +49,9 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useState } from 'react';
 import { resolveNavLayout } from '@/components/navSections';
 import { Link } from '@/i18n/navigation';
+import { helpRouteFor } from '@/lib/help/guide';
 import { useHighlightParam } from '@/lib/hooks/useHighlightParam';
+import { useMenuHelpOrigin } from '@/lib/hooks/useMenuHelpOrigin';
 import { useSignedIn } from '@/lib/hooks/useSignedIn';
 import { buildMenuSearchIndex, filterMenuSearchEntries } from '@/lib/menuSearch';
 import { useMembership } from '@/lib/permissions/useMembership';
@@ -68,6 +74,7 @@ export default function MenuHome({ title }: { title: string }) {
   // clears the query (restoring the menu) and tints the row briefly, either
   // via the ?hl= param (arriving from elsewhere) or this local flag.
   const hlParam = useHighlightParam(['identity']);
+  const helpHref = helpRouteFor(useMenuHelpOrigin());
   const [identityFlash, setIdentityFlash] = useState(false);
   useEffect(() => {
     if (!identityFlash) {
@@ -88,7 +95,7 @@ export default function MenuHome({ title }: { title: string }) {
     { key: 'settings', href: '/menu/settings', icon: <SettingsIcon />, show: true, title: tSection('settings'), subtitle: tSection('settings_subtitle') },
     { key: 'reports', href: '/menu/reports', icon: <InsightsIcon />, show: true, title: tSection('reports'), subtitle: tSection('reports_subtitle') },
     { key: 'members', href: '/menu/members', icon: <GroupIcon />, show: isOwner, title: tSection('members'), subtitle: tSection('members_subtitle') },
-    { key: 'help', href: '/menu/help', icon: <HelpOutlineIcon />, show: true, title: t('common.menu.help'), subtitle: t('menu.help.subtitle') },
+    { key: 'help', href: helpHref, icon: <HelpOutlineIcon />, show: true, title: t('common.menu.help'), subtitle: t('menu.help.subtitle') },
     { key: 'about', href: '/menu/about', icon: <InfoOutlinedIcon />, show: true, title: tSection('about'), subtitle: tSection('about_subtitle') },
   ] as const;
 
@@ -142,7 +149,7 @@ export default function MenuHome({ title }: { title: string }) {
                 <ListItem key={result.id} disablePadding divider>
                   <ListItemButton
                     component={Link}
-                    href={result.href}
+                    href={result.id === 'help' ? helpHref : result.href}
                     onClick={(e) => {
                       if (result.id === 'sign_out') {
                         // Same page — restore the menu and flash the row

@@ -4,6 +4,45 @@ Contract clarifications and notable implementation decisions, newest first.
 (The product spec stays the source of truth; entries here record how this
 repo interprets it where the spec leaves web-specific latitude.)
 
+## 2026-11-30 — Help moves into the Menu; no title-bar `?` (shared D15 amendment)
+
+- **Owner requirement** (kupraki, verbatim): "move the help icon to be inside three dot
+  menu." Contract: shared `docs/files-tab-design.md` D15 / §6 "Navigation" (amended
+  2026-11-30); Android follows as ADR-115. Supersedes the title-bar "Help for this screen"
+  button of the 2026-10-23 Help entry below.
+- **Shape, no new chrome.** The web kebab is a link to `/menu`, not a dropdown, so "inside
+  the three-dot menu" is the Menu's existing Help row. `AppShell` drops the `?` button; the
+  title bar is business name, sync indicator, kebab (on the widths it shows).
+- **Screen context kept.** Every Menu link (kebab, and the rail's Menu item on desktop)
+  carries the screen it is opened from: `menuRouteFrom(screenIdForPath(pathname))` →
+  `/menu?from=<screenId>` (`MENU_ORIGIN_PARAM`). `MenuHome` reads it once on mount
+  (`useMenuHelpOrigin`, `window.location` like `useHighlightParam`, no Suspense bailout),
+  accepts only an exact guide screen id (`menuOriginFromSearch`), and the Help row and the
+  Help search result go to `helpRouteFor(origin)` = `/menu/help?hl=<screenId>`; no or an
+  unknown origin opens the guide top. On the Menu home itself the Menu links keep `/menu`
+  and a plain click does not navigate (`preventDefault`; modifier/middle clicks still open
+  a new tab), so the origin survives a tap. The first paint (SSR) of the Help row links the
+  guide top until the origin is read after hydration; accepted, as for `useHighlightParam`.
+- **Differs from Android on Menu subpages.** A web Menu subpage has no back arrow to the
+  Menu home, so its Menu links report the subpage itself (`/menu/settings` →
+  `from=settings`, `/menu/about` → `from=menu`) — the same screen the old `?` gave there.
+  Android hides the kebab inside the Menu and keeps the kebab's screen for the whole visit
+  (ADR-115). The Help page reports none.
+- **Unchanged.** `HelpLink` `<link rel="help">` per screen; the catalog key
+  `menu.help.for_this_screen` stays (no longer rendered on web; catalog removal is not part
+  of this change).
+- **Call sites** of the changed shared component `src/components/AppShell.tsx`: the `(app)`
+  layout only. New helpers `menuRouteFrom` / `menuOriginFromSearch` (`src/lib/help/guide.ts`):
+  `AppShell`, `useMenuHelpOrigin` → `MenuHome`.
+- **Tests.** Feature, not a defect: no red-first test. `__tests__/help-page.test.tsx` (no help
+  button in the title bar; kebab + rail carry `from` on five routes; Menu home Help row in
+  en/hi/hi-Latn opens the origin section; search result too; unknown/hostile origins fall
+  back; Menu home links do not navigate), `guide.test.ts` (round-trip + rejection),
+  updated kebab-href assertions in `app-shell`, `nav-single-module`,
+  `files-permission-gating`; e2e `e2e/help-in-menu.spec.ts` (desktop rail and phone kebab,
+  three locales, fallback, origin kept), updated `help`, `hinglish`, `shell-nav`,
+  `mobile-nav`, `nav-single-module` specs.
+
 ## 2026-11-30 — Side-by-side buttons: shared shrink + wrapping dialog actions (Android ADR-114 parity)
 
 - **Problem.** At a large browser font on a phone, the expenses ledger's fixed

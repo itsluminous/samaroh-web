@@ -6,9 +6,9 @@
  *   - in guest mode (a local business exists, so the calendar renders) the
  *     booking page shows Hinglish labels from the generated hi-Latn catalog —
  *     nav, add-booking button, month controls — with Latin-script dates;
- *   - Menu → Help in hi-Latn lists the guide screens in Hinglish, the title bar
- *     has "Help for this screen" in Hinglish, and <link rel="help"> points at
- *     the public /help/hi-Latn/ pages.
+ *   - Menu → Help in hi-Latn lists the guide screens in Hinglish, the rail's
+ *     Menu → Help opens the section of the screen it came from, and
+ *     <link rel="help"> points at the public /help/hi-Latn/ pages.
  * Expected copy comes from messages/hi-Latn.json; nothing is hardcoded.
  */
 import { readFileSync } from 'node:fs';
@@ -87,7 +87,7 @@ test('switch to Hinglish: picker → /hi-Latn, lang + hreflang, booking page in 
   await page.screenshot({ path: 'test-results/hinglish-booking.png', scale: 'css' });
 });
 
-test('Help in Hinglish: guide screens, "Help for this screen", rel=help → /help/hi-Latn/', async ({ page }) => {
+test('Help in Hinglish: guide screens, Menu → Help for the screen you came from, rel=help → /help/hi-Latn/', async ({ page }) => {
   await page.goto('/hi-Latn/menu');
   await expect(page.locator('html')).toHaveAttribute('lang', 'hi-Latn');
   const row = page.getByRole('main').getByRole('link', { name: new RegExp(`^${msg('hi-Latn', 'common.menu.help')}`) });
@@ -102,10 +102,14 @@ test('Help in Hinglish: guide screens, "Help for this screen", rel=help → /hel
   // No Hindi-script leakage on the Hinglish Help page.
   expect(await page.getByRole('main').innerText()).not.toMatch(DEVANAGARI);
 
-  // Contextual help from another screen, in Hinglish.
+  // Contextual help from another screen, in Hinglish: Menu (rail) → Help.
   await page.goto('/hi-Latn/inventory/masterlist');
   await expect(page.locator('link[rel="help"]')).toHaveAttribute('href', `${guide.site.baseUrl}hi-Latn/inventory_masterlist.html`);
-  await page.getByRole('banner').getByRole('link', { name: msg('hi-Latn', 'menu.help.for_this_screen') }).click();
+  await page.getByRole('navigation').getByRole('link', { name: msg('hi-Latn', 'common.nav.menu') }).click();
+  await expect(page).toHaveURL(/\/hi-Latn\/menu\?from=inventory_masterlist$/);
+  const helpRow = page.getByRole('main').getByRole('link', { name: new RegExp(`^${msg('hi-Latn', 'common.menu.help')}`) });
+  await expect(helpRow).toHaveAttribute('href', '/hi-Latn/menu/help?hl=inventory_masterlist');
+  await helpRow.click();
   await expect(page).toHaveURL(/\/hi-Latn\/menu\/help\?hl=inventory_masterlist$/);
   const section = page.locator('#hl-inventory_masterlist');
   await expect(section).toBeInViewport();

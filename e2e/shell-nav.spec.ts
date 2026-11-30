@@ -19,7 +19,8 @@ for (const locale of LOCALES) {
       }
 
       await nav.getByText(msg(locale, 'common.nav.menu')).first().click();
-      await expect(page).toHaveURL(new RegExp(`/${locale}/menu$`));
+      // The Menu link carries the screen it is opened from (Menu → Help).
+      await expect(page).toHaveURL(new RegExp(`/${locale}/menu\\?from=booking_calendar$`));
       await expect(
         page.getByRole('heading', { name: msg(locale, 'menu.home.title') }),
       ).toBeVisible();

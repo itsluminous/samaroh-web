@@ -211,7 +211,7 @@ export function showMeHref(screenId: string, task: HelpTask, routes: HelpRoutes 
 }
 
 /**
- * Current web route → guide screen id, for "Help for this screen" and the
+ * Current web route → guide screen id, for the Menu's Help origin and the
  * `<link rel="help">` metadata. Ordered most-specific first; `pathname` is the
  * locale-unprefixed path (next-intl's usePathname). Null = no section (e.g.
  * the Help page itself) → the Help index.
@@ -257,6 +257,31 @@ export function publicHelpUrl(lang: HelpLang, screenId: string | null, guide: He
  */
 export function helpRouteFor(screenId: string | null): string {
   return screenId ? `/menu/help?hl=${encodeURIComponent(screenId)}` : '/menu/help';
+}
+
+/**
+ * Query param on the Menu route naming the screen the Menu was opened from
+ * (owner decision 2026-11-30: help moved from a title-bar button into the
+ * Menu). The kebab and the rail's Menu item carry it; the Menu's Help row
+ * turns it into {@link helpRouteFor}.
+ */
+export const MENU_ORIGIN_PARAM = 'from';
+
+const GUIDE_SCREEN_IDS: ReadonlySet<string> = new Set(HELP_GUIDE.screens.map((screen) => screen.id));
+
+/**
+ * The origin a Menu URL names, when it is a guide screen id; null otherwise.
+ * The param arrives from the address bar, so anything that is not an exact
+ * guide id is dropped (Help then opens at the top of the guide).
+ */
+export function menuOriginFromSearch(search: string): string | null {
+  const value = new URLSearchParams(search).get(MENU_ORIGIN_PARAM);
+  return value !== null && GUIDE_SCREEN_IDS.has(value) ? value : null;
+}
+
+/** Menu route remembering the screen it is opened from (no param when null). */
+export function menuRouteFrom(screenId: string | null): string {
+  return screenId ? `/menu?${MENU_ORIGIN_PARAM}=${encodeURIComponent(screenId)}` : '/menu';
 }
 
 /** DOM id of a screen's section on the Help page (useHighlightParam target). */

@@ -192,7 +192,7 @@ describe('nav composition (modules-only bottom bar, cap 5, overflow → Menu →
     const barLabels = Array.from(barLinks).map((el) => el.textContent);
     expect(barLabels).toEqual([en.common.nav.booking, en.common.nav.expenses, en.common.nav.inventory, en.notes.nav.tab, en.files.nav.tab]);
     // Menu: the title-bar kebab link (localized accessible name).
-    expect(kebabLink()).toHaveAttribute('href', '/en/menu');
+    expect(kebabLink()).toHaveAttribute('href', '/en/menu?from=files');
     expect(kebabLink()).toHaveAccessibleName(en.common.nav.menu);
   });
 

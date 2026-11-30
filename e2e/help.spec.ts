@@ -6,9 +6,9 @@
  *     task (Add a booking) the web opens the same dialog via `?action=` —
  *     exercised in guest mode, where a local business exists so the booking
  *     screen has permissions to act on.
- *   - The title bar's "Help for this screen" button opens Help scrolled to the
- *     current screen's section, and every page carries <link rel="help"> to
- *     the public guide page.
+ *   - Every page carries <link rel="help"> to the public guide page; the
+ *     title bar has no help button (help lives in the Menu — the Menu → Help
+ *     flow from a screen is e2e/help-in-menu.spec.ts).
  * Expected copy comes from the generated catalogs; the guide content from the
  * copied shared guide (src/generated/help/guide.json).
  */
@@ -45,7 +45,7 @@ const addBooking = calendar.tasks.find((t) => t.id === 'add_booking')!;
 for (const locale of LOCALES) {
   test(`${locale}: Menu → Help lists the guide screens, search narrows, rel=help metadata`, async ({ page }) => {
     await page.goto(`/${locale}/menu`);
-    // Scope to <main>: the title bar's "Help for this screen" link also contains the word.
+    // Scope to <main>: the Menu search field's placeholder and the rail also hold text.
     const row = page.getByRole('main').getByRole('link', { name: new RegExp(`^${msg(locale, 'common.menu.help')}`) });
     await expect(row).toBeVisible();
     await row.click();
@@ -73,18 +73,15 @@ for (const locale of LOCALES) {
   });
 }
 
-test('Help for this screen: title-bar button opens Help at the current section; rel=help per screen', async ({ page }) => {
+test('rel=help per screen; no help button in the title bar', async ({ page }) => {
   await page.goto('/en/inventory/masterlist');
   await expect(page.locator('link[rel="help"]')).toHaveAttribute(
     'href',
     `${guide.site.baseUrl}en/inventory_masterlist.html`,
   );
-  await page.getByRole('banner').getByRole('link', { name: msg('en', 'menu.help.for_this_screen') }).click();
-  await expect(page).toHaveURL(/\/en\/menu\/help\?hl=inventory_masterlist$/);
-  const section = page.locator('#hl-inventory_masterlist');
-  await expect(section).toBeVisible();
-  await expect(section).toBeInViewport();
-  await expect(section.getByRole('heading', { level: 2, name: guide.screens.find((s) => s.id === 'inventory_masterlist')!.title.en })).toBeVisible();
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('link', { name: msg('en', 'menu.help.for_this_screen') })).toHaveCount(0);
+  await expect(banner.locator('a[href*="/menu/help"]')).toHaveCount(0);
 });
 
 test('guest: Show me on "Add a booking" navigates to the calendar and opens the booking form', async ({ page }) => {

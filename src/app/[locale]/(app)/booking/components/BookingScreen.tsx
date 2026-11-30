@@ -54,6 +54,7 @@ import {
   presetKindForType,
   type EventTypePreset,
 } from '@/lib/booking/eventTypePresets';
+import { useActiveBusiness } from '@/lib/business/BusinessProvider';
 import { createClient } from '@/lib/supabase/client';
 import {
   buildInvoiceData,
@@ -103,6 +104,8 @@ export default function BookingScreen() {
   const t = useTranslations();
   const locale = useLocale();
   const db = useMemo(() => createClient(), []);
+  // The shared active business (same as the title and the other sections).
+  const { userId: activeUserId, active: activeBusiness, loading: activeLoading } = useActiveBusiness();
 
   const now = todayIso();
   const [year, setYear] = useState(Number(now.slice(0, 4)));
@@ -156,30 +159,38 @@ export default function BookingScreen() {
   }
 
   useEffect(() => {
-    let active = true;
+    let live = true;
     if (!db) {
       setCtxLoaded(true);
       setLoading(false);
       return;
     }
-    fetchBusinessContext(db)
+    if (activeLoading) {
+      return;
+    }
+    if (!activeUserId || !activeBusiness) {
+      setCtx(null);
+      setCtxLoaded(true);
+      return;
+    }
+    fetchBusinessContext(db, { userId: activeUserId, active: activeBusiness })
       .then((c) => {
-        if (active) {
+        if (live) {
           setCtx(c);
           setCtxLoaded(true);
         }
       })
       .catch(() => {
-        if (active) {
+        if (live) {
           setCtxLoaded(true);
           setLoadError(true);
           setLoading(false);
         }
       });
     return () => {
-      active = false;
+      live = false;
     };
-  }, [db]);
+  }, [db, activeLoading, activeUserId, activeBusiness]);
 
   const reload = useCallback(() => {
     if (!db || !ctx) {

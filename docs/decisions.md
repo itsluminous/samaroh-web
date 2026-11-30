@@ -4,6 +4,59 @@ Contract clarifications and notable implementation decisions, newest first.
 (The product spec stays the source of truth; entries here record how this
 repo interprets it where the spec leaves web-specific latitude.)
 
+## 2026-11-30 — Active business: one resolver, usable set, `samaroh_business` cookie
+
+Groundwork for multi-business accounts (switcher and sign-in picker come
+later); no visible change.
+
+- **Defect fixed.** Four resolvers disagreed: `useBusiness` and
+  `fetchBusinessContext` took the OLDEST visible business, `useMembership`
+  (AppShell title, permissions) and the server `resolveLandingHref` took the
+  OWNED one first. An owner of a newer business who was also a member of an
+  older one saw their own business in the title while Booking, Expenses and
+  Inventory read and wrote the older one. And a pending invitation makes its
+  business row readable (shared migration 004 `businesses_select_invited`),
+  so the "oldest" row could be a business the user cannot use.
+- **One resolver.** `src/lib/business/activeBusiness.ts`
+  (`listUsableBusinesses`, `pickActiveBusiness`, `resolveActiveBusiness`) is
+  the only rule; `BusinessProvider` (mounted in the `(app)` layout) runs it
+  for the shell and every section. `useMembership` and `useBusiness` keep
+  their signatures and read the provider (they resolve standalone with the
+  same rule outside it); BookingScreen passes the provider's resolution into
+  `fetchBusinessContext`; `resolveLandingHref` calls the resolver with the
+  request cookie (root page). Because the layout stays mounted, the provider
+  re-resolves on every route change and on reconnect, as the per-screen hooks
+  did on mount, stale-while-revalidate (no loading flash; an unchanged answer
+  keeps its identity).
+- **Usable set.** Live businesses the user owns (`owner_user_id`) or holds an
+  ACTIVE, non-deleted `business_members` row in. Pending (including invites
+  already linked to the user id by migration 004) and revoked rows never
+  select a business and never grant permissions (the old
+  `fetchBusinessContext` read the caller's member row without a status
+  filter). Duplicate active rows for one business: the oldest decides.
+- **Active business.** The `samaroh_business` cookie (Path=/, SameSite=Lax,
+  1 year, Secure on https, not HttpOnly so the client switcher can write it)
+  when it names a usable business; otherwise businesses the user owns
+  (`owner_user_id`; a co-owner membership does not count) first, then by
+  name (lower-cased UTF-16 order, id as tiebreak, identical on server and
+  browser). With no cookie a rename can change the default. The cookie is only compared against the fetched usable set, never
+  sent to the database, so a tampered or stale value falls back to the
+  default; RLS remains the boundary.
+- **Switching.** `setActiveBusiness(id, path)` sets the cookie and does a
+  full reload (target parsed with `URL` and kept only when same-origin, so
+  `/\host` and `//host` fall back to `/`), so per-screen state and the Drive
+  folder memo reset. Unused by UI in this change. The Dexie outbox needs no
+  drain: queued creates carry `business_id`, updates/deletes address a row
+  id, and replay never consults the active business.
+- **Unchanged.** Guest mode (the local client's seeded business is the only
+  usable one; an account cookie is ignored) and the no-Supabase-env guard
+  (null client → no session; the root page reads the cookie only when a
+  client exists). No string or schema change. One landing change: a user
+  whose only row is a pending invitation lands on `/booking` (no usable
+  business) instead of `/menu` (which came from resolving against the
+  invited business). The cookie is not cleared at sign-out yet (the sign-in
+  picker step owns that); a later account only honours it when usable.
+
 ## 2026-10-25 — Hinglish (`hi-Latn`) as the third UI language
 
 - **Locale tag & routing.** Shared `df242d0` adds `strings/catalog.hi-Latn.json`

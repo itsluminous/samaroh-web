@@ -80,7 +80,10 @@ describe('firstVisibleSection', () => {
   });
 });
 
-/** Minimal PostgREST-ish stub for the two membership queries. */
+/**
+ * Minimal PostgREST-ish stub for the two resolver queries: `businesses` and
+ * the caller's ACTIVE `business_members` rows (src/lib/business/activeBusiness.ts).
+ */
 function fakeDb(options: {
   userId?: string | null;
   business?: { id: string; owner_user_id: string } | null;
@@ -88,7 +91,8 @@ function fakeDb(options: {
 }) {
   const rows = {
     businesses: options.business ? [options.business] : [],
-    business_members: options.member ?? null,
+    business_members:
+      options.member && options.business ? [{ business_id: options.business.id, ...options.member }] : [],
   };
   const builder = (table: 'businesses' | 'business_members') => {
     const chain = {
@@ -97,11 +101,9 @@ function fakeDb(options: {
       eq: () => chain,
       order: () => chain,
       limit: () => chain,
-      maybeSingle: () => Promise.resolve({ data: rows.business_members, error: null }),
-      // Awaitable at any point in the chain (landing.ts ends on .order()).
-      then: (resolve: (v: unknown) => unknown) => resolve({ data: rows.businesses, error: null }),
+      // Awaitable at any point in the chain.
+      then: (resolve: (v: unknown) => unknown) => resolve({ data: rows[table], error: null }),
     };
-    void table;
     return chain;
   };
   return {

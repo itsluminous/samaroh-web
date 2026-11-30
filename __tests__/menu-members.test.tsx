@@ -64,7 +64,6 @@ function stubClient({
     for (const m of ['select', 'eq', 'is', 'order', 'limit']) {
       chain[m] = jest.fn(() => chain);
     }
-    chain['maybeSingle'] = jest.fn(async () => ({ data: memberRow ?? null, error: null }));
     chain['then'] = (resolve: (v: unknown) => unknown) => resolve({ data: result, error: null });
     return chain;
   };
@@ -76,7 +75,16 @@ function stubClient({
       })),
       getUser,
     },
-    from: jest.fn((table: string) => builder(table === 'businesses' ? businesses : [])),
+    // The resolver reads `businesses` and the caller's ACTIVE member rows.
+    from: jest.fn((table: string) =>
+      builder(
+        table === 'businesses'
+          ? businesses
+          : memberRow && businesses[0]
+            ? [{ business_id: businesses[0].id, ...memberRow }]
+            : [],
+      ),
+    ),
     _getUser: getUser,
   };
 }
@@ -157,9 +165,11 @@ describe('useMembership resolution', () => {
     const client = stubClient({
       sessionUserId: 'owner-1',
       businesses: [
-        { id: 'biz-other', owner_user_id: 'someone-else' }, // created first
-        { id: 'biz-own', owner_user_id: 'owner-1' },
+        { id: 'biz-other', owner_user_id: 'someone-else', name: 'Aaa Other Hall' }, // created first, sorts first by name
+        { id: 'biz-own', owner_user_id: 'owner-1', name: 'Zed Own Hall' },
       ],
+      // An ACTIVE membership in biz-other, so it is usable and ordering decides.
+      memberRow: { permissions: {}, is_owner: false },
     });
     mockCreateClient.mockReturnValue(client);
 

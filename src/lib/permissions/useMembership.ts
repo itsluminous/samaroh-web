@@ -1,14 +1,19 @@
 'use client';
 
 /**
- * Resolves the signed-in member's business, ownership and the full normalized
+ * The signed-in member's ACTIVE business, ownership and the full normalized
  * permission set (shared/permissions/permissions-schema.json). Menu pages use
- * this to gate owner-only sections (Members) and `reports.view`.
+ * this to gate owner-only sections (Members) and `reports.view`; the AppShell
+ * shows `business.name` as the title.
+ *
+ * Which business is active is decided once, by the BusinessProvider
+ * (`src/lib/business/`): the `samaroh_business` cookie when it names a usable
+ * business (owned or ACTIVE membership), else owned first, then by name.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
+import { useActiveBusiness } from '@/lib/business/BusinessProvider';
 import type { Business } from '@/lib/booking/types';
-import { createClient } from '@/lib/supabase/client';
 import type { MemberPermissions } from './permissions';
 import { emptyPermissions, normalizePermissions } from './permissions';
 
@@ -35,100 +40,17 @@ function ownerPermissions(): MemberPermissions {
 }
 
 export function useMembership(): Membership {
-  const supabase = useMemo(() => createClient(), []);
-  const [business, setBusiness] = useState<Business | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [isOwner, setIsOwner] = useState(false);
-  const [permissions, setPermissions] = useState<MemberPermissions>(emptyPermissions());
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [nonce, setNonce] = useState(0);
-
-  const refresh = useCallback(() => setNonce((n) => n + 1), []);
-
-  useEffect(() => {
-    if (!supabase) {
-      setLoading(false);
-      return;
+  const { supabase, userId, active, loading, error, refresh } = useActiveBusiness();
+  return useMemo(() => {
+    const isOwner = active?.isOwner ?? false;
+    let permissions: MemberPermissions;
+    if (!active) {
+      permissions = emptyPermissions();
+    } else if (isOwner) {
+      permissions = ownerPermissions();
+    } else {
+      permissions = normalizePermissions(active.member?.permissions);
     }
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      // Resolve the user id from the LOCAL session first (no network round
-      // trip — auth.getUser() validates against the auth server and fails on
-      // flaky networks, silently hiding owner-only UI like the Members row).
-      // RLS enforces the real boundary, so an unvalidated id is fine for UI
-      // gating. Guest mode's local client has no session — its getUser() is
-      // local and infallible, so it stays as the fallback.
-      const { data: sessionData } = await supabase.auth.getSession();
-      let uid = sessionData.session?.user.id ?? null;
-      if (!uid) {
-        const { data: auth, error: authError } = await supabase.auth.getUser();
-        if (cancelled) {
-          return;
-        }
-        if (authError || !auth.user) {
-          setError(authError?.message ?? 'no session');
-          setLoading(false);
-          return;
-        }
-        uid = auth.user.id;
-      }
-      if (cancelled) {
-        return;
-      }
-      setUserId(uid);
-      const { data: businesses, error: bizError } = await supabase
-        .from('businesses')
-        .select(
-          'id, name, business_type, address, owner_name, logo_path, invoice_prefix, invoice_counter, owner_user_id',
-        )
-        .is('deleted_at', null)
-        .order('created_at', { ascending: true });
-      if (cancelled) {
-        return;
-      }
-      if (bizError || !businesses || businesses.length === 0) {
-        setError(bizError?.message ?? 'no business');
-        setLoading(false);
-        return;
-      }
-      // Prefer the business this user OWNS: a user who is also a member of
-      // someone else's (earlier-created) business must not have their
-      // owner-only UI (Members) gated on the wrong business.
-      const rows = businesses as Business[];
-      const biz = rows.find((b) => b.owner_user_id === uid) ?? (rows[0] as Business);
-      setBusiness(biz);
-      const owner = biz.owner_user_id === uid;
-      setIsOwner(owner);
-      if (owner) {
-        setPermissions(ownerPermissions());
-      } else {
-        const { data: member } = await supabase
-          .from('business_members')
-          .select('permissions, is_owner')
-          .eq('business_id', biz.id)
-          .eq('user_id', uid)
-          .eq('status', 'active')
-          .is('deleted_at', null)
-          .maybeSingle();
-        if (cancelled) {
-          return;
-        }
-        if (member?.is_owner === true) {
-          setIsOwner(true);
-          setPermissions(ownerPermissions());
-        } else {
-          setPermissions(normalizePermissions(member?.permissions));
-        }
-      }
-      setError(null);
-      setLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [supabase, nonce]);
-
-  return { supabase, business, userId, isOwner, permissions, loading, error, refresh };
+    return { supabase, business: active?.business ?? null, userId, isOwner, permissions, loading, error, refresh };
+  }, [supabase, userId, active, loading, error, refresh]);
 }

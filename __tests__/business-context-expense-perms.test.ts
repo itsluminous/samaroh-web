@@ -42,6 +42,7 @@ function member(permissions: Record<string, unknown> | null) {
     user_id: GUEST_USER_ID,
     display_name: 'Guest Member',
     is_owner: false,
+    status: 'active',
     permissions,
     deleted_at: null,
   };

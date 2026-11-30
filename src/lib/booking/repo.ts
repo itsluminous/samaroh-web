@@ -4,6 +4,11 @@
 // decimal rupees on the wire (numeric(12,2) → JSON number).
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  readActiveBusinessCookie,
+  resolveActiveBusiness,
+  type UsableBusiness,
+} from '@/lib/business/activeBusiness';
 import { formatInvoiceNumber } from '@/lib/invoice/number';
 import { insertWithOutbox, updateWithOutbox } from '@/lib/outbox/mutate';
 import { todayIso } from './calendar';
@@ -54,32 +59,56 @@ export function normalizeBooking(row: Record<string, unknown>): Booking {
   return { ...b, color: b.color ?? null };
 }
 
-/** Resolves the signed-in member's business, role and booking permissions. */
-export async function fetchBusinessContext(db: SupabaseClient): Promise<BusinessContext | null> {
-  const { data: auth } = await db.auth.getUser();
-  const userId = auth?.user?.id;
-  if (!userId) {
+/** The active business as already resolved by the BusinessProvider. */
+export interface ResolvedActiveBusiness {
+  userId: string;
+  active: UsableBusiness;
+}
+
+/**
+ * The signed-in member's ACTIVE business, role and booking permissions.
+ * BookingScreen passes the BusinessProvider's resolution (`resolved`), so
+ * Booking works on exactly the business the title shows; without it (tests,
+ * other callers) the same shared resolver runs here.
+ */
+export async function fetchBusinessContext(
+  db: SupabaseClient,
+  resolved?: ResolvedActiveBusiness,
+): Promise<BusinessContext | null> {
+  let userId = resolved?.userId;
+  let active = resolved?.active;
+  if (!resolved) {
+    const { data: auth } = await db.auth.getUser();
+    userId = auth?.user?.id;
+    if (!userId) {
+      return null;
+    }
+    const r = await resolveActiveBusiness(db, userId, readActiveBusinessCookie());
+    if (r.error || !r.active) {
+      return null;
+    }
+    active = r.active;
+  }
+  if (!userId || !active) {
     return null;
   }
-  const { data: businesses, error } = await db
-    .from('businesses')
-    .select('id, name, business_type, address, owner_name, logo_path, invoice_prefix, invoice_counter, owner_user_id')
-    .is('deleted_at', null)
-    .order('created_at', { ascending: true })
-    .limit(1);
-  if (error || !businesses || businesses.length === 0) {
-    return null;
-  }
-  const business = businesses[0] as Business;
+  const business = active.business;
+  // Booking's own `isOwner` keeps its meaning (the business's owner_user_id);
+  // co-owner members get full permissions through `is_owner` below.
   const isOwner = business.owner_user_id === userId;
 
   const { data: members } = await db
     .from('business_members')
-    .select('user_id, display_name, is_owner, permissions')
+    .select('user_id, display_name')
     .eq('business_id', business.id)
     .is('deleted_at', null);
 
   const memberNames: Record<string, string> = {};
+  for (const m of members ?? []) {
+    if (m.user_id) {
+      memberNames[m.user_id] = m.display_name;
+    }
+  }
   let expensePermissions: ExpensePermissionsForBooking = {
     view: isOwner,
     view_amounts: true,
@@ -98,30 +127,32 @@ export async function fetchBusinessContext(db: SupabaseClient): Promise<Business
         // Absent defaults to TRUE (schema contract) — masking only on explicit false.
         view_amounts: true,
       };
-  for (const m of members ?? []) {
-    if (m.user_id) {
-      memberNames[m.user_id] = m.display_name;
-    }
-    if (m.user_id === userId && !isOwner) {
-      const p = (m.permissions?.booking ?? {}) as Partial<BookingPermissions>;
-      permissions = {
-        view: p.view === true || m.is_owner === true,
-        create: p.create === true || m.is_owner === true,
-        edit: p.edit === true || m.is_owner === true,
-        delete: p.delete === true || m.is_owner === true,
-        record_payment: p.record_payment === true || m.is_owner === true,
-        generate_invoice: p.generate_invoice === true || m.is_owner === true,
-        view_amounts: p.view_amounts !== false || m.is_owner === true,
-      };
-      const e = (m.permissions?.expenses ?? {}) as Partial<ExpensePermissionsForBooking>;
-      expensePermissions = {
-        view: e.view === true || m.is_owner === true,
-        // Absent defaults to TRUE (schema contract) — masking only on explicit false.
-        view_amounts: e.view_amounts !== false || m.is_owner === true,
-        create: e.create === true || m.is_owner === true,
-        manage_parties: e.manage_parties === true || m.is_owner === true,
-      };
-    }
+  // The caller's own ACTIVE membership row (pending/revoked rows never grant).
+  const m = active.member;
+  if (m && !isOwner) {
+    const blob = (m.permissions ?? {}) as {
+      booking?: Partial<BookingPermissions>;
+      expenses?: Partial<ExpensePermissionsForBooking>;
+    };
+    const p = blob.booking ?? {};
+    const co = m.is_owner === true;
+    permissions = {
+      view: p.view === true || co,
+      create: p.create === true || co,
+      edit: p.edit === true || co,
+      delete: p.delete === true || co,
+      record_payment: p.record_payment === true || co,
+      generate_invoice: p.generate_invoice === true || co,
+      view_amounts: p.view_amounts !== false || co,
+    };
+    const e = blob.expenses ?? {};
+    expensePermissions = {
+      view: e.view === true || co,
+      // Absent defaults to TRUE (schema contract) — masking only on explicit false.
+      view_amounts: e.view_amounts !== false || co,
+      create: e.create === true || co,
+      manage_parties: e.manage_parties === true || co,
+    };
   }
   memberNames[business.owner_user_id] ??= business.owner_name;
   return { business, userId, isOwner, permissions, expensePermissions, memberNames };

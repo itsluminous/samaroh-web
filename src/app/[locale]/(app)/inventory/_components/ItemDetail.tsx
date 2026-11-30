@@ -57,6 +57,7 @@ import EditTransactionDialog from './EditTransactionDialog';
 import ItemPhotoAvatar from './ItemPhotoAvatar';
 import MasterItemDialog from './MasterItemDialog';
 import RecordTransactionDialog from './RecordTransactionDialog';
+import FitButtonRow, { FitButtonLabel } from '@/app/[locale]/(app)/menu/_components/FitButtonRow';
 
 /** Transactions revealed per page (Load more windowing). */
 export const ITEM_TXN_PAGE_SIZE = 20;
@@ -404,14 +405,13 @@ export default function ItemDetail({ itemId }: ItemDetailProps) {
       {/* Big Add/Remove bottom bar (parity with the expenses gave/got bar),
           in the inventory palette — primary/secondary, not red/green. */}
       {canCreate ? (
-        <Box
+        // FitButtonRow: at a large browser font both labels shrink together to one line.
+        <FitButtonRow
           sx={{
             position: 'fixed',
             left: { xs: 0, md: 220 },
             right: 0,
             bottom: { xs: 56, md: 0 },
-            display: 'flex',
-            gap: 2,
             p: 2,
             bgcolor: 'background.paper',
             borderTop: 1,
@@ -425,7 +425,7 @@ export default function ItemDetail({ itemId }: ItemDetailProps) {
             color="primary"
             onClick={() => setDialog({ open: true, type: 'add' })}
           >
-            {t('txn.add')}
+            <FitButtonLabel>{t('txn.add')}</FitButtonLabel>
           </Button>
           <Button
             fullWidth
@@ -434,9 +434,9 @@ export default function ItemDetail({ itemId }: ItemDetailProps) {
             color="secondary"
             onClick={() => setDialog({ open: true, type: 'remove' })}
           >
-            {t('txn.remove')}
+            <FitButtonLabel>{t('txn.remove')}</FitButtonLabel>
           </Button>
-        </Box>
+        </FitButtonRow>
       ) : null}
 
       <Menu

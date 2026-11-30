@@ -39,6 +39,7 @@ import {
 import BusinessRelatedPill from './BusinessRelatedPill';
 import EditPartyDialog from './EditPartyDialog';
 import EntryDialog from './EntryDialog';
+import FitButtonRow, { FitButtonLabel } from '@/app/[locale]/(app)/menu/_components/FitButtonRow';
 
 /**
  * Person ledger (spec §4.2): running balance newest-first, balance-after
@@ -378,14 +379,14 @@ export default function PartyLedger({ partyId }: { partyId: string }) {
       )}
 
       {canCreate ? (
-      <Box
+      // FitButtonRow: at a large browser font both labels shrink together to one
+      // line (Android parity) instead of one wrapping onto two.
+      <FitButtonRow
         sx={{
           position: 'fixed',
           left: { xs: 0, md: 220 },
           right: 0,
           bottom: { xs: 56, md: 0 },
-          display: 'flex',
-          gap: 2,
           p: 2,
           bgcolor: 'background.paper',
           borderTop: 1,
@@ -399,7 +400,7 @@ export default function PartyLedger({ partyId }: { partyId: string }) {
           color="error"
           onClick={() => openAdd('paid')}
         >
-          {t('ledger.you_gave_button')}
+          <FitButtonLabel>{t('ledger.you_gave_button')}</FitButtonLabel>
         </Button>
         <Button
           fullWidth
@@ -408,9 +409,9 @@ export default function PartyLedger({ partyId }: { partyId: string }) {
           color="success"
           onClick={() => openAdd('received')}
         >
-          {t('ledger.you_got_button')}
+          <FitButtonLabel>{t('ledger.you_got_button')}</FitButtonLabel>
         </Button>
-      </Box>
+      </FitButtonRow>
       ) : null}
 
       <EntryDialog

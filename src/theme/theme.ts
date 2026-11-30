@@ -136,6 +136,17 @@ const theme = createTheme({
         variant: 'outlined',
       },
     },
+    // Dialog actions WRAP whole buttons onto a new line when they don't fit side by
+    // side (large browser font, long Hindi labels) instead of squeezing one button
+    // until its label breaks over several lines — the Android M3 dialog behaviour.
+    MuiDialogActions: {
+      styleOverrides: {
+        root: {
+          flexWrap: 'wrap',
+          rowGap: 8,
+        },
+      },
+    },
   },
 });
 

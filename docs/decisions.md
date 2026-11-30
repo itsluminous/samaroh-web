@@ -4,6 +4,36 @@ Contract clarifications and notable implementation decisions, newest first.
 (The product spec stays the source of truth; entries here record how this
 repo interprets it where the spec leaves web-specific latitude.)
 
+## 2026-11-30 — Side-by-side buttons: shared shrink + wrapping dialog actions (Android ADR-114 parity)
+
+- **Problem.** At a large browser font on a phone, the expenses ledger's fixed
+  "You gave / You got" bar (and the inventory item's Add / Remove bar, same shape)
+  wrapped each label onto two lines; dialog actions squeezed the last button until
+  its label broke ("Save karein"). Android's full-screen reminder had the same
+  defect (ADR-114 there); the reminder itself is Android-only.
+- **`FitButtonRow` + `FitButtonLabel`** (`menu/_components/FitButtonRow.tsx`, next to
+  `AutoShrinkText` — imported, not moved, as shared components change via the
+  integrator): equal-width buttons; after layout every label is measured and, if any
+  overflows, ALL labels get the same smaller font-size (proportional guess, then 2%
+  steps until nothing overflows). Floor `MIN_BUTTON_LABEL_PX` = 14px, the MUI button
+  label at default browser font (scaled down with a smaller browser font); below it
+  the buttons stack full-width at full size. Overflow is judged on fractional text
+  widths with a 1px guard (integer `scrollWidth` hides a sub-pixel ellipsis). Re-fits
+  when the row's width changes (ResizeObserver) and when a label's text changes
+  (MutationObserver, ripples ignored), from the inherited size. Buttons get 12px side
+  padding inside the row. Used by the ledger bar and the item-detail bar. Trade-off
+  accepted on the owner's request: at a large browser font a shrunk label can be well
+  under the chosen text size; the floor bounds how far.
+- **`MuiDialogActions` wraps** (`theme.ts`: `flexWrap: 'wrap'`, `rowGap: 8`): when
+  actions don't fit side by side they move whole to the next line instead of shrinking
+  — the M3 dialog behaviour on Android. Applies to every dialog.
+- **Unchanged, checked:** the booking drawer's sticky actions already wrap whole
+  buttons; a label longer than the whole drawer may still wrap inside its own
+  full-width button, never beside a neighbour. Notes/expenses create FABs are
+  icon-only on phones.
+- **e2e:** `button-rows-large-font.spec.ts` (360px, root font 200%; ledger bar in all
+  three locales, entry dialog actions, booking drawer actions).
+
 ## 2026-11-30 — Single viewable module: no rail, no bottom bar (shared D15 amendment)
 
 - **Owner requirement** (kupraki, verbatim): "If someone has just one tab access, then no

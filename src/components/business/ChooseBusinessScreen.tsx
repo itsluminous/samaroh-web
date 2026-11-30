@@ -17,11 +17,13 @@ import Divider from '@mui/material/Divider';
 import Typography from '@mui/material/Typography';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { BusinessRows, CreateBusinessRow } from '@/components/business/BusinessList';
+import { BusinessRows, CreateBusinessRow, InvitationRows } from '@/components/business/BusinessList';
 import { useRouter } from '@/i18n/navigation';
 import { isLoadFailure, useActiveBusiness } from '@/lib/business/BusinessProvider';
 import { setActiveBusiness, type UsableBusiness } from '@/lib/business/activeBusiness';
+import type { PendingInvite } from '@/lib/business/invitations';
 import { CREATE_BUSINESS_ROUTE } from '@/lib/business/routes';
+import { useInvitations } from '@/lib/business/useInvitations';
 
 export default function ChooseBusinessScreen() {
   const t = useTranslations();
@@ -29,6 +31,16 @@ export default function ChooseBusinessScreen() {
   const router = useRouter();
   const { usable, loading, error, refresh } = useActiveBusiness();
   const [choosing, setChoosing] = useState(false);
+  // Also reached from the app root (Google return, installed app), so pending
+  // invitations are offered here too.
+  const invitations = useInvitations(true);
+
+  const acceptInvitation = async (invite: PendingInvite) => {
+    if (await invitations.accept(invite)) {
+      setChoosing(true);
+      setActiveBusiness(invite.business_id, `/${locale}`);
+    }
+  };
 
   const choose = (u: UsableBusiness) => {
     setChoosing(true);
@@ -66,12 +78,19 @@ export default function ChooseBusinessScreen() {
                 </Alert>
               </Box>
             ) : null}
-            <BusinessRows businesses={usable} currentId={null} onSelect={choose} disabled={choosing} />
+            <BusinessRows businesses={usable} currentId={null} onSelect={choose} disabled={choosing || invitations.acceptingId !== null} />
+            <InvitationRows
+              invites={invitations.invites}
+              onAccept={(invite) => void acceptInvitation(invite)}
+              acceptingId={invitations.acceptingId}
+              failedId={invitations.failedId}
+              disabled={choosing}
+            />
           </>
         )}
         {/* Always last, also while the list loads or failed to load. */}
         <Divider sx={{ mt: 0.5 }} />
-        <CreateBusinessRow onCreate={() => router.push(CREATE_BUSINESS_ROUTE)} disabled={choosing} />
+        <CreateBusinessRow onCreate={() => router.push(CREATE_BUSINESS_ROUTE)} disabled={choosing || invitations.acceptingId !== null} />
       </Card>
     </Box>
   );

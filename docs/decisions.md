@@ -80,8 +80,33 @@ repo interprets it where the spec leaves web-specific latitude.)
   that cannot work. The phone drawer is lifted to `zIndex.modal` (a temporary Drawer sits
   below the AppBar otherwise), so its backdrop covers the title bar. View-only members see
   Create too (RLS lets any account own a business).
+- **Pending invitations** (owner decision 2026-12-01, kupraki: "Add invitations to the
+  switcher — show pending invitations at sign in as well as in switcher"; supersedes
+  "pending invites stay in onboarding" from the Option B findings). `src/lib/business/
+  invitations.ts` (`fetchPendingInvites`, `acceptInvite` = the invitee's self-activation,
+  shared migration 004, confirmed by the update's result or a re-read) is shared by
+  SignInForm, the switcher and Choose a business. The switcher (loaded each time it opens)
+  and Choose a business list them under `business.invites.title` after the businesses and
+  before Create new business, which stays last; Accept & join opens that business (cookie +
+  reload, the switched snackbar). After sign-in, an account with 1+ usable businesses AND
+  pending invitations first gets the invitations step (`onboarding.join.*` cards,
+  `business.invites.sign_in_subtitle`, `business.invites.not_now`); Accept opens that
+  business, Not now continues as without invitations (picker for 2+ with nothing usable
+  remembered); Check again re-reads them. Matching uses the email Supabase returned for
+  the sign-in (falling back to the typed one), lower-cased and not trimmed, like 004. 0 usable keeps the existing join step. Guest
+  mode never asks. **Scoped to the caller:** RLS lets an owner read every pending row of
+  their own business (002 `business_members_select`), so `fetchPendingInvites` keeps only
+  rows that name the caller the way 004's self-activation does (`user_id` = caller, or no
+  `user_id` and the caller's email) and whose business the account does not already use;
+  without that an owner would be offered (and could take over, the guard trigger exempts
+  owners) an invitation meant for someone else. While an accept runs the other rows are
+  disabled; a failed accept marks the row and re-reads the list. Not shown on
+  the Google return for a one-business account (it lands in the app; the switcher lists
+  them). Guide: web steps in `app_shell.switch_business` and `sign_in.choose_business`.
 - **Call sites.** `AppShell` ← `(app)` layout (now renders `BusinessSwitcher`);
-  `BusinessRows` / `CreateBusinessRow` ← `BusinessSwitcher`, `ChooseBusinessScreen`;
+  `BusinessRows` / `CreateBusinessRow` / `InvitationRows` ← `BusinessSwitcher`,
+  `ChooseBusinessScreen`; `useInvitations` ← the same two; `fetchPendingInvites` /
+  `acceptInvite` ← `useInvitations`, `SignInForm`;
   `CreateBusinessForm` ← `SignInForm`, `CreateBusinessScreen`; `resolveActiveBusiness` ←
   `BusinessProvider`, `resolveLandingHref` (no `currentId` there, unchanged).
 - **Tests.** Feature, not a defect: no red-first test. `business-switcher` (3 businesses in

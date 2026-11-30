@@ -83,6 +83,8 @@ const inviteRow = {
   id: 'member-1',
   business_id: 'biz-1',
   display_name: 'Prakash',
+  user_id: null,
+  invited_email: 'prakash@example.com', // the signed-in email (signIn helper)
   businesses: { name: 'Sharma Palace' },
 };
 

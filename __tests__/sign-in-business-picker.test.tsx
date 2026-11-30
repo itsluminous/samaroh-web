@@ -10,7 +10,10 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import en from '../messages/en.json';
+import hi from '../messages/hi.json';
+import hiLatn from '../messages/hi-Latn.json';
 import SignInForm from '@/components/SignInForm';
+import { setActiveBusiness } from '@/lib/business/activeBusiness';
 import { createRemoteClient } from '@/lib/supabase/client';
 
 const pushMock = jest.fn();
@@ -29,6 +32,12 @@ jest.mock('next/navigation', () => ({
   redirect: jest.fn(),
 }));
 
+jest.mock('@/lib/business/activeBusiness', () => ({
+  ...jest.requireActual('@/lib/business/activeBusiness'),
+  setActiveBusiness: jest.fn(),
+}));
+const setActiveMock = setActiveBusiness as jest.Mock;
+
 jest.mock('@/lib/supabase/client', () => ({
   createClient: jest.fn(() => null),
   createRemoteClient: jest.fn(() => null),
@@ -44,9 +53,10 @@ function fakeClient(script: Record<string, QueryResult[]>) {
   const from = jest.fn((table: string) => {
     const result: QueryResult = script[table]?.shift() ?? { data: [], error: null };
     const builder: Record<string, unknown> = {};
-    for (const method of ['select', 'eq', 'is', 'limit', 'order']) {
+    for (const method of ['select', 'eq', 'is', 'limit', 'order', 'update']) {
       builder[method] = jest.fn(() => builder);
     }
+    builder.maybeSingle = jest.fn(async () => ({ data: (result.data as unknown[] | null)?.[0] ?? null, error: null }));
     builder.then = (resolve: (value: QueryResult) => unknown) => Promise.resolve(result).then(resolve);
     return builder;
   });
@@ -97,6 +107,7 @@ async function signIn() {
 beforeEach(() => {
   mockedCreateRemoteClient.mockReset();
   pushMock.mockReset();
+  setActiveMock.mockReset();
   setCookie(null);
   window.sessionStorage.clear();
   window.history.replaceState({}, '', '/en/sign-in');
@@ -237,5 +248,139 @@ describe('sign-in: arriving from guest mode Create new business', () => {
     renderForm();
     await screen.findByRole('button', { name: en.auth.sign_in.submit });
     expect(screen.queryByText(en.business.switcher.create_needs_account)).not.toBeInTheDocument();
+  });
+});
+
+describe('sign-in: pending invitations when the account already has a business', () => {
+  const inviteRow = {
+    id: 'm-inv',
+    business_id: 'b-inv',
+    display_name: 'Ravi',
+    user_id: null,
+    invited_email: 'prakash@example.com', // the signed-in email (signIn helper)
+    businesses: { name: 'Mangalam Garden' },
+  };
+
+  /** Usable lookup (businesses + active rows), then the pending-invitations read, then the accept update. */
+  function script(businesses: unknown[], active: unknown[], acceptResult: unknown[] = []) {
+    return {
+      businesses: [{ data: businesses, error: null }],
+      business_members: [
+        { data: active, error: null },
+        { data: [inviteRow], error: null },
+        { data: acceptResult, error: null },
+        { data: [], error: null },
+      ],
+    };
+  }
+
+  it('one business + an invitation: the invitations step first, Not now goes into the app', async () => {
+    mockedCreateRemoteClient.mockReturnValue(fakeClient(script([owned('b1', 'Alpha')], [])));
+    renderForm();
+    await signIn();
+    expect(await screen.findByRole('heading', { name: en.onboarding.join.title })).toBeInTheDocument();
+    expect(screen.getByText(en.business.invites.sign_in_subtitle)).toBeInTheDocument();
+    expect(screen.getByText('Mangalam Garden')).toBeInTheDocument();
+    // Not the 0-business join step: no Create business there (Check again stays).
+    expect(screen.queryByRole('button', { name: en.onboarding.create.title })).not.toBeInTheDocument();
+    expect(pushMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: en.business.invites.not_now }));
+    expect(pushMock).toHaveBeenCalledWith('/en');
+  });
+
+  it('two businesses, nothing remembered: Not now goes to Choose a business', async () => {
+    mockedCreateRemoteClient.mockReturnValue(
+      fakeClient(script([owned('b1', 'Alpha'), memberOf('b2', 'Beta')], [activeRow('b2')])),
+    );
+    renderForm();
+    await signIn();
+    fireEvent.click(await screen.findByRole('button', { name: en.business.invites.not_now }));
+    expect(pushMock).toHaveBeenCalledWith('/en/business/choose');
+  });
+
+  it('Accept & join activates the invitation and opens that business', async () => {
+    mockedCreateRemoteClient.mockReturnValue(fakeClient(script([owned('b1', 'Alpha')], [], [{ id: 'm-inv' }])));
+    renderForm();
+    await signIn();
+    fireEvent.click(await screen.findByRole('button', { name: en.onboarding.join.accept }));
+    await waitFor(() => expect(setActiveMock).toHaveBeenCalledWith('b-inv', '/en'));
+    expect(pushMock).not.toHaveBeenCalled();
+  });
+
+  it('a failed accept keeps the step with the error', async () => {
+    mockedCreateRemoteClient.mockReturnValue(fakeClient(script([owned('b1', 'Alpha')], [], [])));
+    renderForm();
+    await signIn();
+    fireEvent.click(await screen.findByRole('button', { name: en.onboarding.join.accept }));
+    expect(await screen.findByText(en.onboarding.join.accept_failed)).toBeInTheDocument();
+    expect(setActiveMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: en.business.invites.not_now })).toBeEnabled();
+  });
+
+  it('two businesses and a usable remembered one: Not now goes straight into the app', async () => {
+    setCookie('b2');
+    mockedCreateRemoteClient.mockReturnValue(
+      fakeClient(script([owned('b1', 'Alpha'), memberOf('b2', 'Beta')], [activeRow('b2')])),
+    );
+    renderForm();
+    await signIn();
+    fireEvent.click(await screen.findByRole('button', { name: en.business.invites.not_now }));
+    expect(pushMock).toHaveBeenCalledWith('/en');
+  });
+
+  it('an owner never sees the pending invitations of their own business', async () => {
+    const someoneElse = { ...inviteRow, id: 'm-sita', invited_email: 'sita@example.com', business_id: 'b1' };
+    mockedCreateRemoteClient.mockReturnValue(
+      fakeClient({
+        businesses: [{ data: [owned('b1', 'Alpha')], error: null }],
+        business_members: [{ data: [], error: null }, { data: [someoneElse], error: null }],
+      }),
+    );
+    renderForm();
+    await signIn();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en'));
+    expect(screen.queryByText(en.business.invites.sign_in_subtitle)).not.toBeInTheDocument();
+  });
+
+  it('arriving to create a business skips the invitations step', async () => {
+    window.history.replaceState({}, '', '/en/sign-in?intent=create_business');
+    mockedCreateRemoteClient.mockReturnValue(fakeClient(script([owned('b1', 'Alpha')], [])));
+    renderForm();
+    await screen.findByText(en.business.switcher.create_needs_account);
+    await signIn();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en/business/new'));
+    expect(screen.queryByText(en.business.invites.sign_in_subtitle)).not.toBeInTheDocument();
+  });
+
+  for (const [locale, messages] of [['hi', hi], ['hi-Latn', hiLatn]] as const) {
+    it(`the invitations step in ${locale}`, async () => {
+      mockedCreateRemoteClient.mockReturnValue(fakeClient(script([owned('b1', 'Alpha')], [])));
+      render(
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          <SignInForm />
+        </NextIntlClientProvider>,
+      );
+      fireEvent.change(screen.getByLabelText(new RegExp(messages.auth.sign_in.email_label)), {
+        target: { value: 'prakash@example.com' },
+      });
+      fireEvent.change(screen.getByLabelText(new RegExp(messages.auth.sign_in.password_label)), {
+        target: { value: 'secret123' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: messages.auth.sign_in.submit }));
+      expect(await screen.findByText(messages.business.invites.sign_in_subtitle)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: messages.business.invites.not_now })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: messages.onboarding.join.accept })).toBeInTheDocument();
+    });
+  }
+
+  it('no invitation: straight into the app, as before', async () => {
+    mockedCreateRemoteClient.mockReturnValue(
+      fakeClient({ businesses: [{ data: [owned('b1', 'Alpha')], error: null }], business_members: [{ data: [], error: null }, { data: [], error: null }] }),
+    );
+    renderForm();
+    await signIn();
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en'));
+    expect(screen.queryByText(en.business.invites.sign_in_subtitle)).not.toBeInTheDocument();
   });
 });

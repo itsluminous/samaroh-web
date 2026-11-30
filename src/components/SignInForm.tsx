@@ -13,17 +13,29 @@ import Typography from '@mui/material/Typography';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { useLocale, useTranslations } from 'next-intl';
 import type { FormEvent } from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import CreateBusinessForm from '@/components/business/CreateBusinessForm';
 import { useRouter } from '@/i18n/navigation';
-import { forgetTabBusiness, listUsableBusinesses, readActiveBusinessCookie } from '@/lib/business/activeBusiness';
+import {
+  forgetTabBusiness,
+  listUsableBusinesses,
+  readActiveBusinessCookie,
+  setActiveBusiness,
+  type UsableBusiness,
+} from '@/lib/business/activeBusiness';
+import { acceptInvite, fetchPendingInvites, type PendingInvite } from '@/lib/business/invitations';
 import { CHOOSE_BUSINESS_ROUTE, CREATE_BUSINESS_ROUTE, CREATE_INTENT } from '@/lib/business/routes';
 import { enterGuestMode, leaveGuestMode } from '@/lib/guest/guest';
 import { hasGuestBusiness } from '@/lib/guest/seed';
 import { createRemoteClient } from '@/lib/supabase/client';
 
 type Mode = 'sign_in' | 'sign_up';
-type Step = 'auth' | 'setup' | 'join' | 'load_error';
+/**
+ * `join`: no usable business yet, pending invitations (or Create).
+ * `invites`: the account already has a business AND pending invitations —
+ * offered once per sign-in with Not now (owner decision 2026-12-01).
+ */
+type Step = 'auth' | 'setup' | 'join' | 'invites' | 'load_error';
 
 /**
  * `?intent=create_business`: sent here by Create new business in guest mode
@@ -40,15 +52,6 @@ function readIntent(): string | null {
 interface Notice {
   severity: 'error' | 'info';
   text: string;
-}
-
-/** A pending invitation for the signed-in email (§4.0 step 4 — join path). */
-interface PendingInvite {
-  id: string;
-  business_id: string;
-  display_name: string;
-  /** Business name — null until the invited-select policy is live server-side. */
-  businessName: string | null;
 }
 
 const MIN_PASSWORD_LENGTH = 6;
@@ -71,6 +74,9 @@ export default function SignInForm() {
   const [submitting, setSubmitting] = useState(false);
 
   const [invites, setInvites] = useState<PendingInvite[]>([]);
+  // The usable set found at sign-in, for Not now on the invitations step.
+  const usableRef = useRef<readonly UsableBusiness[]>([]);
+  const accountEmailRef = useRef('');
   const [createIntent, setCreateIntent] = useState(false);
 
   const configured = supabase !== null;
@@ -94,26 +100,6 @@ export default function SignInForm() {
     router.refresh();
   }
 
-  /** Pending invitations for this account (RLS scopes rows to the caller). */
-  async function fetchInvites(client: SupabaseClient): Promise<PendingInvite[]> {
-    const { data } = await client
-      .from('business_members')
-      .select('id, business_id, display_name, businesses(name)')
-      .eq('status', 'invited')
-      .eq('is_owner', false)
-      .is('deleted_at', null);
-    return (data ?? []).map((row) => {
-      const biz = row.businesses as { name?: string } | { name?: string }[] | null;
-      const name = Array.isArray(biz) ? biz[0]?.name : biz?.name;
-      return {
-        id: row.id as string,
-        business_id: row.business_id as string,
-        display_name: row.display_name as string,
-        businessName: name ?? null,
-      };
-    });
-  }
-
   /**
    * After a live session exists, count the USABLE businesses (owned or ACTIVE
    * membership — the resolver's set; a pending invite makes a business row
@@ -121,13 +107,18 @@ export default function SignInForm() {
    *  - 2+ and the remembered choice (`samaroh_business`, cleared at sign-out)
    *    is not one of them → Choose a business (`/business/choose`);
    *  - 1, or 2+ with a usable remembered choice → the app;
+   *  - 1+ with pending invitations → first the invitations step (Accept &
+   *    join opens that business; Not now continues as above);
    *  - 0 → pending invitations (join step), else business setup.
    * Arriving from guest mode's Create new business with 1+ goes straight to
    * the create page instead. A failed lookup shows the list error with
    * Retry rather than guessing (it must not offer setup to an account that
    * already has businesses).
    */
-  async function continueAfterAuth(client: SupabaseClient, uid: string) {
+  async function continueAfterAuth(client: SupabaseClient, uid: string, authEmail?: string | null) {
+    // The account's own email (the server's, not the typed field) matches invitations.
+    const accountEmail = authEmail ?? email;
+    accountEmailRef.current = accountEmail;
     leaveGuestMode();
     // A fresh sign-in decides by the device memory (cookie) alone: a tab
     // memory left by an earlier session in this tab must not override it.
@@ -142,20 +133,22 @@ export default function SignInForm() {
       router.push(CREATE_BUSINESS_ROUTE);
       return;
     }
-    if (usable.length >= 2) {
-      const remembered = readActiveBusinessCookie();
-      if (remembered && usable.some((u) => u.business.id === remembered)) {
-        goToApp();
+    if (usable.length > 0) {
+      usableRef.current = usable;
+      const waiting = await fetchPendingInvites(client, {
+        userId: uid,
+        email: accountEmail,
+        usableBusinessIds: usable.map((u) => u.business.id),
+      });
+      if (waiting.length > 0) {
+        setInvites(waiting);
+        setStep('invites');
         return;
       }
-      router.push(CHOOSE_BUSINESS_ROUTE);
+      enterApp(usable);
       return;
     }
-    if (usable.length === 1) {
-      goToApp();
-      return;
-    }
-    const pending = await fetchInvites(client);
+    const pending = await fetchPendingInvites(client, { userId: uid, email: accountEmail });
     if (pending.length > 0) {
       setInvites(pending);
       setStep('join');
@@ -163,6 +156,18 @@ export default function SignInForm() {
     }
     setSetupForGuest(false);
     setStep('setup');
+  }
+
+  /** Into the app for an account with 1+ usable businesses (picker first for 2+ with nothing usable remembered). */
+  function enterApp(usable: readonly UsableBusiness[]) {
+    if (usable.length >= 2) {
+      const remembered = readActiveBusinessCookie();
+      if (!remembered || !usable.some((u) => u.business.id === remembered)) {
+        router.push(CHOOSE_BUSINESS_ROUTE);
+        return;
+      }
+    }
+    goToApp();
   }
 
   /**
@@ -177,29 +182,23 @@ export default function SignInForm() {
     }
     setNotice(null);
     setSubmitting(true);
+    let leaving = false;
     try {
-      const { data } = await supabase
-        .from('business_members')
-        .update({ user_id: userId, status: 'active' })
-        .eq('id', invite.id)
-        .eq('status', 'invited')
-        .select();
-      if (data && data.length > 0) {
-        goToApp();
+      if (!(await acceptInvite(supabase, invite, userId))) {
+        setNotice({ severity: 'error', text: t('onboarding.join.accept_failed') });
         return;
       }
-      const { data: row } = await supabase
-        .from('business_members')
-        .select('id, status, user_id')
-        .eq('id', invite.id)
-        .maybeSingle();
-      if (row?.status === 'active' && row.user_id === userId) {
+      leaving = true;
+      if (step === 'invites') {
+        // The account already had a business: open the one just joined.
+        setActiveBusiness(invite.business_id, `/${locale}`);
+      } else {
         goToApp();
-        return;
       }
-      setNotice({ severity: 'error', text: t('onboarding.join.accept_failed') });
     } finally {
-      setSubmitting(false);
+      if (!leaving) {
+        setSubmitting(false);
+      }
     }
   }
 
@@ -211,7 +210,13 @@ export default function SignInForm() {
     setNotice(null);
     setSubmitting(true);
     try {
-      setInvites(await fetchInvites(supabase));
+      setInvites(
+        await fetchPendingInvites(supabase, {
+          userId: userId ?? '',
+          email: accountEmailRef.current,
+          usableBusinessIds: usableRef.current.map((u) => u.business.id),
+        }),
+      );
     } finally {
       setSubmitting(false);
     }
@@ -237,7 +242,7 @@ export default function SignInForm() {
           setNotice({ severity: 'error', text: t('auth.sign_in.error') });
           return;
         }
-        await continueAfterAuth(supabase, data.user.id);
+        await continueAfterAuth(supabase, data.user.id, data.user.email);
         return;
       }
 
@@ -257,7 +262,7 @@ export default function SignInForm() {
         setMode('sign_in');
         return;
       }
-      await continueAfterAuth(supabase, data.session.user.id);
+      await continueAfterAuth(supabase, data.session.user.id, data.session.user.email);
     } finally {
       setSubmitting(false);
     }
@@ -297,7 +302,7 @@ export default function SignInForm() {
     }
     setSubmitting(true);
     try {
-      await continueAfterAuth(supabase, userId);
+      await continueAfterAuth(supabase, userId, accountEmailRef.current || null);
     } finally {
       setSubmitting(false);
     }
@@ -382,7 +387,7 @@ export default function SignInForm() {
                 {t('onboarding.sign_in.continue_offline')}
               </Button>
             </Stack>
-          ) : step === 'join' ? (
+          ) : step === 'join' || step === 'invites' ? (
             <Stack spacing={2}>
               <Typography variant="h5" component="h1" color="primary" textAlign="center">
                 {t('common.app_name')}
@@ -390,6 +395,11 @@ export default function SignInForm() {
               <Typography variant="h6" component="h2" textAlign="center">
                 {t('onboarding.join.title')}
               </Typography>
+              {step === 'invites' && (
+                <Typography variant="body2" color="text.secondary" textAlign="center">
+                  {t('business.invites.sign_in_subtitle')}
+                </Typography>
+              )}
 
               {notice && <Alert severity={notice.severity}>{notice.text}</Alert>}
 
@@ -398,12 +408,16 @@ export default function SignInForm() {
                 <Card key={invite.id} variant="outlined">
                   <CardContent>
                     <Stack spacing={1}>
+                      {/* Without a business name, "Invited as …" alone (not the
+                          invitee's own name twice). */}
                       <Typography variant="subtitle1">
-                        {invite.businessName ?? invite.display_name}
+                        {invite.businessName ?? t('onboarding.join.invited_as', { name: invite.display_name })}
                       </Typography>
-                      <Typography variant="body2" color="text.secondary">
-                        {t('onboarding.join.invited_as', { name: invite.display_name })}
-                      </Typography>
+                      {invite.businessName && (
+                        <Typography variant="body2" color="text.secondary">
+                          {t('onboarding.join.invited_as', { name: invite.display_name })}
+                        </Typography>
+                      )}
                       <Button
                         variant="contained"
                         onClick={() => handleAcceptInvite(invite)}
@@ -415,20 +429,33 @@ export default function SignInForm() {
                   </CardContent>
                 </Card>
               ))}
-              <Button variant="outlined" onClick={handleRefreshInvites} disabled={submitting}>
-                {t('onboarding.join.refresh')}
-              </Button>
-              <Button
-                variant="text"
-                onClick={() => {
-                  setNotice(null);
-                  setSetupForGuest(false);
-                  setStep('setup');
-                }}
-                disabled={submitting}
-              >
-                {t('onboarding.create.title')}
-              </Button>
+              {step === 'invites' ? (
+                <>
+                  <Button variant="outlined" onClick={() => enterApp(usableRef.current)} disabled={submitting}>
+                    {t('business.invites.not_now')}
+                  </Button>
+                  <Button variant="text" onClick={handleRefreshInvites} disabled={submitting}>
+                    {t('onboarding.join.refresh')}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button variant="outlined" onClick={handleRefreshInvites} disabled={submitting}>
+                    {t('onboarding.join.refresh')}
+                  </Button>
+                  <Button
+                    variant="text"
+                    onClick={() => {
+                      setNotice(null);
+                      setSetupForGuest(false);
+                      setStep('setup');
+                    }}
+                    disabled={submitting}
+                  >
+                    {t('onboarding.create.title')}
+                  </Button>
+                </>
+              )}
             </Stack>
           ) : step === 'load_error' ? (
             <Stack spacing={2}>

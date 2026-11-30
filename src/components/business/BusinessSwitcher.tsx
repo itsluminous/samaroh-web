@@ -5,8 +5,9 @@
  * name in the AppShell bar is a button with a small ▾; it opens a MUI Dialog
  * (a bottom Drawer on phone widths) titled Switch business with every usable
  * business (resolver order: owned first, then by name), the current one
- * marked, and Create new business pinned as the footer — always last, so a
- * one-business account sees its business plus Create new business.
+ * marked, pending invitations under Invitations (Accept & join opens that
+ * business), and Create new business pinned as the footer — always last, so
+ * a one-business account sees its business plus Create new business.
  *
  * Picking another business calls the resolver's setter (cookie + full
  * reload to the locale root, which lands on that business's first visible
@@ -28,7 +29,7 @@ import Typography from '@mui/material/Typography';
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useState } from 'react';
-import { BusinessRows, CreateBusinessRow } from '@/components/business/BusinessList';
+import { BusinessRows, CreateBusinessRow, InvitationRows } from '@/components/business/BusinessList';
 import { useRouter } from '@/i18n/navigation';
 import type { Business } from '@/lib/booking/types';
 import { useActiveBusiness } from '@/lib/business/BusinessProvider';
@@ -38,7 +39,9 @@ import {
   setActiveBusiness,
   type UsableBusiness,
 } from '@/lib/business/activeBusiness';
+import type { PendingInvite } from '@/lib/business/invitations';
 import { CREATE_BUSINESS_ROUTE, SIGN_IN_TO_CREATE_ROUTE } from '@/lib/business/routes';
+import { useInvitations } from '@/lib/business/useInvitations';
 import { isGuestMode } from '@/lib/guest/guest';
 import { useFitText } from '@/lib/hooks/useFitText';
 
@@ -78,6 +81,9 @@ export default function BusinessSwitcher({ business, title, isOwner }: BusinessS
   const [switchedName, setSwitchedName] = useState<string | null>(null);
   // Read after mount so server and client renders match (GuestBanner pattern).
   const [guest, setGuest] = useState(false);
+  // Pending invitations, loaded each time the switcher opens (owner decision
+  // 2026-12-01); accepting one opens that business like a switch.
+  const invitations = useInvitations(open);
   const titleId = useId();
   const fitRef = useFitText<HTMLSpanElement>(title);
 
@@ -129,6 +135,13 @@ export default function BusinessSwitcher({ business, title, isOwner }: BusinessS
     switchToBusiness(u.business.id, locale);
   };
 
+  const acceptInvitation = async (invite: PendingInvite) => {
+    if (await invitations.accept(invite)) {
+      setSwitching(true);
+      switchToBusiness(invite.business_id, locale);
+    }
+  };
+
   const create = () => {
     setOpen(false);
     router.push(guest ? SIGN_IN_TO_CREATE_ROUTE : CREATE_BUSINESS_ROUTE);
@@ -145,12 +158,19 @@ export default function BusinessSwitcher({ business, title, isOwner }: BusinessS
         </IconButton>
       </Box>
       <Box sx={{ overflowY: 'auto', flex: '1 1 auto', minHeight: 0 }}>
-        <BusinessRows businesses={list} currentId={business.id} onSelect={select} disabled={switching} />
+        <BusinessRows businesses={list} currentId={business.id} onSelect={select} disabled={switching || invitations.acceptingId !== null} />
+        <InvitationRows
+          invites={invitations.invites}
+          onAccept={(invite) => void acceptInvitation(invite)}
+          acceptingId={invitations.acceptingId}
+          failedId={invitations.failedId}
+          disabled={switching}
+        />
       </Box>
       {/* Pinned footer: always last, always visible however long the list. */}
       <Divider />
       <Box sx={{ py: 0.5 }}>
-        <CreateBusinessRow onCreate={create} disabled={switching} />
+        <CreateBusinessRow onCreate={create} disabled={switching || invitations.acceptingId !== null} />
       </Box>
     </Box>
   );

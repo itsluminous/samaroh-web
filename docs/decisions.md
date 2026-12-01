@@ -4,6 +4,50 @@ Contract clarifications and notable implementation decisions, newest first.
 (The product spec stays the source of truth; entries here record how this
 repo interprets it where the spec leaves web-specific latitude.)
 
+## 2026-12-01 — Only the invitee makes a membership active (shared migration 015)
+
+- **Owner decision** (kupraki): owners stop being able to make someone an active member
+  without that person accepting. "Open a shared migration task".
+- **Database rule** (shared `015_member_consent.sql`): an owner inserts only pending
+  invitations for others (`invited`, not owner, no user id; the 004 email link still fills
+  the account); only the invitee's Accept turns a row `active`. Owners keep names,
+  permissions, revoke and soft delete. Refused for owners: activating, un-deleting or
+  restoring someone else's row to `active`, linking a row to another account, moving it to
+  another business, marking a not-yet-accepted row as owner, and changing
+  `businesses.owner_user_id`. Service role and auth triggers are unchanged.
+- **Restore access** now sends the invitation again (`revoked -> invited`, for every row;
+  `reactivateMember` in `src/lib/permissions/membersRepo.ts`); the account link stays, so the
+  person accepts it in the switcher, picker or sign-in invitations step. The snackbar keeps
+  `menu.members.saved` and the row's chip reads Invited. Alternative not taken: an
+  `accepted_at` column to allow `revoked -> active` for previously accepted rows (needs a
+  backfill judgement on existing rows). Before 015 the database accepts the same update, so
+  this works against both schemas.
+- **Sign-up no longer accepts** (shared `016_signup_invite_accept.sql`, kupraki: "Require
+  Accept after sign-up too"): a new account is linked to its pending invitations and accepts
+  them on the join / invitations step, like an existing account. Amends spec §3
+  (auto-activation at sign-up). A 0-business account with pending invitations is routed to
+  the join step on every way in:
+  - `resolveLandingHref` (`src/lib/permissions/landing.ts`): no usable business, a lookup
+    that worked, and 1+ of the caller's own pending invitations (`fetchPendingInvites`,
+    scoped to the caller's user id or unlinked email) → `/sign-in?step=join`
+    (`SIGN_IN_JOIN_ROUTE`); any failure keeps the old `/booking` landing. A usable business
+    still wins (the switcher and the sign-in invitations step offer the rest).
+  - `SignInForm` with `?step=join` resumes the live session (`auth.getUser()`) through the same
+    `continueAfterAuth` as a password sign-in, so the existing join step (Accept & join,
+    Check again, Create) shows with no new layout. Without a session the sign-in form stays.
+  - `src/middleware.ts` exchanges the `?code=` that the sign-up confirmation link and the
+    Google return bring back to the app root (PKCE, `exchangeCodeForSession`), then
+    redirects to the same URL without the code. Before, route protection sent the code-less
+    request to `/sign-in` and dropped the code, so the link never signed anyone in. The
+    exchange needs the code-verifier cookie of the browser that started the flow; a link
+    opened elsewhere fails and the person signs in with their password (the join step
+    follows). An existing session is never replaced.
+  Before 016 such invitees were auto-activated at sign-up and have a usable business, so the
+  new landing only fires once 016 is applied; the code exchange helps on both.
+- **Guide** (shared `help/guide.json`, ADR-108 parity): members show as Invited until they
+  tap Accept & join; Restore access (web only) sends the invitation again; Join the business
+  you were invited to gains its web step (Your invitations after sign-in).
+
 ## 2026-11-30 — Multi-business: title-bar switcher, sign-in picker, Create new business
 
 - **Owner requirement** (kupraki, verbatim): "Please add multi account option. Currently a

@@ -35,6 +35,10 @@ repo interprets it where the spec leaves web-specific latitude.)
   - `SignInForm` with `?step=join` resumes the live session (`auth.getUser()`) through the same
     `continueAfterAuth` as a password sign-in, so the existing join step (Accept & join,
     Check again, Create) shows with no new layout. Without a session the sign-in form stays.
+    The parameter is dropped from the address bar once read, so Back from the app does not
+    bounce through the step again. The join step also gains Sign out
+    (`menu.identity.sign_out`, the same `/auth/sign-out` POST as the Menu identity row): it
+    sits outside the app shell, and the root now brings an invite-only account back to it.
   - `src/middleware.ts` exchanges the `?code=` that the sign-up confirmation link and the
     Google return bring back to the app root (PKCE, `exchangeCodeForSession`), then
     redirects to the same URL without the code. Before, route protection sent the code-less
@@ -42,8 +46,11 @@ repo interprets it where the spec leaves web-specific latitude.)
     exchange needs the code-verifier cookie of the browser that started the flow; a link
     opened elsewhere fails and the person signs in with their password (the join step
     follows). An existing session is never replaced.
-  Before 016 such invitees were auto-activated at sign-up and have a usable business, so the
-  new landing only fires once 016 is applied; the code exchange helps on both.
+  The landing fires on both schemas: before 016 for an account invited after it signed up
+  (004 links it and keeps it invited) and for a member re-invited by Restore access who has
+  no other business; after 016 also for every new sign-up with an invitation. The code
+  exchange helps on both. The code leaves the URL before any page renders; it still reaches
+  the host's access log (single use, bound to the PKCE verifier).
 - **Guide** (shared `help/guide.json`, ADR-108 parity): members show as Invited until they
   tap Accept & join; Restore access (web only) sends the invitation again; Join the business
   you were invited to gains its web step (Your invitations after sign-in).

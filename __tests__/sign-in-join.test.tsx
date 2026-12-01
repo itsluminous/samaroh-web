@@ -207,6 +207,25 @@ describe('SignInForm join path', () => {
       expect(screen.getByText('Sharma Palace')).toBeInTheDocument();
       expect(client.auth.signInWithPassword).not.toHaveBeenCalled();
       expect(client.auth.getUser).toHaveBeenCalled();
+      // Read once and dropped, so Back from the app does not bounce through here again.
+      expect(window.location.search).toBe('');
+      // A way out without joining: the same sign-out route as the Menu identity row.
+      const signOut = screen.getByRole('button', { name: en.menu.identity.sign_out });
+      expect(signOut).toHaveAttribute('type', 'submit');
+      expect(signOut.closest('form')).toHaveAttribute('action', '/auth/sign-out');
+      expect(signOut.closest('form')).toHaveAttribute('method', 'post');
+    });
+
+    it('with a usable business it continues into the app (replaces nothing it should not)', async () => {
+      window.history.replaceState(null, '', '/en/sign-in?step=join');
+      const client = fakeClient({
+        businesses: [{ data: [{ id: 'biz-9', name: 'Sharma Palace', owner_user_id: 'uid-1' }], error: null }],
+        business_members: [{ data: [], error: null }, { data: [], error: null }],
+      });
+      mockedCreateRemoteClient.mockReturnValue(client);
+      renderForm();
+      await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en'));
+      expect(window.location.search).toBe('');
     });
 
     it('keeps the sign-in form when there is no session', async () => {

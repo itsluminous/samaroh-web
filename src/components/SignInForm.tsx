@@ -53,6 +53,13 @@ function readQuery(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
 }
 
+/** Removes one query parameter from the address bar, keeping the router's history state. */
+function dropQuery(name: string) {
+  const url = new URL(window.location.href);
+  url.searchParams.delete(name);
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
 interface Notice {
   severity: 'error' | 'info';
   text: string;
@@ -96,6 +103,9 @@ export default function SignInForm() {
     // installed app). Resume that live session on the same steps a password
     // sign-in reaches; without a session the sign-in form stays.
     if (readQuery('step') === JOIN_STEP && supabase) {
+      // Read once, then drop it from the URL: Back from the app must not land
+      // here again and bounce forward (the step re-resolves on every mount).
+      dropQuery('step');
       let cancelled = false;
       setSubmitting(true);
       void (async () => {
@@ -486,6 +496,22 @@ export default function SignInForm() {
                   >
                     {t('onboarding.create.title')}
                   </Button>
+                  {/* The way out for an account that does not want to join: the
+                      app root brings an invite-only account back to this step
+                      (landing.ts), outside the app shell and its Menu sign-out.
+                      Same non-localized route as the Menu identity row. */}
+                  <Box component="form" action="/auth/sign-out" method="post" sx={{ display: 'flex' }}>
+                    <Button
+                      type="submit"
+                      variant="text"
+                      color="inherit"
+                      fullWidth
+                      onClick={() => forgetTabBusiness()}
+                      disabled={submitting}
+                    >
+                      {t('menu.identity.sign_out')}
+                    </Button>
+                  </Box>
                 </>
               )}
             </Stack>

@@ -72,6 +72,21 @@ describe('middleware auth code exchange', () => {
     expect(response.headers.get('location')).toBe(`${ORIGIN}/en`);
   });
 
+  it('the bare root keeps the code through the locale redirect (confirmation link, Google redirectTo = origin)', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    const first = await middleware(new NextRequest(`${ORIGIN}/?code=abc`));
+    expect(mockExchange).not.toHaveBeenCalled();
+    expect(first.headers.get('location')).toBe(`${ORIGIN}/en?code=abc`);
+  });
+
+  it('keeps the locale cookie next-intl sets on the same response', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: null } });
+    mockExchange.mockResolvedValue({ data: { session: null }, error: { message: 'x' } });
+    const response = await middleware(new NextRequest(`${ORIGIN}/hi-Latn?code=abc`, { headers: { cookie: 'NEXT_LOCALE=en' } }));
+    expect(response.headers.get('location')).toBe(`${ORIGIN}/hi-Latn`);
+    expect(response.cookies.get('NEXT_LOCALE')?.value).toBe('hi-Latn');
+  });
+
   it('a request without a code is untouched (no exchange, signed-in page served)', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'uid-1' } } });
     const response = await middleware(new NextRequest(`${ORIGIN}/en/booking`));

@@ -3,6 +3,9 @@
  * the locale).
  */
 
+/** The §4.1 home tab: the root's fallback landing and the join step's Not now. */
+export const HOME_ROUTE = '/booking';
+
 /** First-sign-in "Choose a business" page (2+ usable businesses, no usable remembered choice). */
 export const CHOOSE_BUSINESS_ROUTE = '/business/choose';
 

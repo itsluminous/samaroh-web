@@ -15,11 +15,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveActiveBusiness } from '@/lib/business/activeBusiness';
 import { fetchPendingInvites } from '@/lib/business/invitations';
-import { CHOOSE_BUSINESS_ROUTE, SIGN_IN_JOIN_ROUTE } from '@/lib/business/routes';
+import { CHOOSE_BUSINESS_ROUTE, HOME_ROUTE, SIGN_IN_JOIN_ROUTE } from '@/lib/business/routes';
 import { normalizePermissions } from './permissions';
 import { firstVisibleSection } from './visibility';
 
-const HOME = '/booking';
+const HOME = HOME_ROUTE;
 
 export async function resolveLandingHref(
   db: SupabaseClient | null,

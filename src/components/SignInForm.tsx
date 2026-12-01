@@ -24,10 +24,13 @@ import {
   type UsableBusiness,
 } from '@/lib/business/activeBusiness';
 import { acceptInvite, fetchPendingInvites, type PendingInvite } from '@/lib/business/invitations';
-import { CHOOSE_BUSINESS_ROUTE, CREATE_BUSINESS_ROUTE, CREATE_INTENT, JOIN_STEP } from '@/lib/business/routes';
-
-/** The §4.1 home tab, inside the app shell (the join step's Not now). */
-const HOME_ROUTE = '/booking';
+import {
+  CHOOSE_BUSINESS_ROUTE,
+  CREATE_BUSINESS_ROUTE,
+  CREATE_INTENT,
+  HOME_ROUTE,
+  JOIN_STEP,
+} from '@/lib/business/routes';
 import { enterGuestMode, leaveGuestMode } from '@/lib/guest/guest';
 import { hasGuestBusiness } from '@/lib/guest/seed';
 import { createRemoteClient } from '@/lib/supabase/client';

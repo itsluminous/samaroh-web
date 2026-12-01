@@ -41,7 +41,9 @@ repo interprets it where the spec leaves web-specific latitude.)
     which opens Booking's no-business state inside the app shell: the step sits outside the
     shell and the root brings an invite-only account back to it, so this is the way to the
     Menu and its sign-out (which wipes the outbox; sign-out stays only on the Menu identity
-    row, shared files-tab-design D15).
+    row, shared files-tab-design D15). The shell has no switcher without a business, so the way back to
+    the invitation is opening the app again (the root lands on the join step); the guide's
+    web join task says so.
   - `src/middleware.ts` exchanges the `?code=` that the sign-up confirmation link and the
     Google return bring back to the app root (PKCE, `exchangeCodeForSession`), then
     redirects to the same URL without the code. Before, route protection sent the code-less

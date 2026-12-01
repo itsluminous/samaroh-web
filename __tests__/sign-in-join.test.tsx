@@ -246,6 +246,8 @@ describe('SignInForm join path', () => {
       );
       expect(await screen.findByRole('heading', { name: en.onboarding.join.title })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: en.onboarding.join.accept })).toBeEnabled();
+      // Both StrictMode effect runs read the session; only the second one resumes.
+      expect(client.auth.getUser).toHaveBeenCalledTimes(2);
       // Only the step parameter goes; other parameters and the hash stay.
       expect(window.location.search).toBe('?intent=x');
       expect(window.location.hash).toBe('#top');

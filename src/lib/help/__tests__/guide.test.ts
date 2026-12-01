@@ -142,11 +142,13 @@ describe('filterGuideForWeb', () => {
     // An android-only task from the real guide is gone.
     const calendar = screens.find((s) => s.id === 'booking_calendar')!;
     expect(calendar.tasks.map((t) => t.id)).not.toContain('pending_reminders');
-    // The android-only join task is filtered out; web-visible tasks (sign_in, and since
-    // shared 51a4d99 choose_business) stay.
-    const signInTasks = screens.find((s) => s.id === 'sign_in')!.tasks.map((t) => t.id);
-    expect(signInTasks).toContain('sign_in');
-    expect(signInTasks).not.toContain('join_business');
+    // Join the business you were invited to is on web too since shared 07cfa54 (member
+    // consent: the web join step after sign-in); its Android-only fork step is filtered out.
+    const signIn = screens.find((s) => s.id === 'sign_in')!;
+    expect(signIn.tasks.map((t) => t.id)).toEqual(expect.arrayContaining(['sign_in', 'join_business', 'choose_business']));
+    const joinSteps = signIn.tasks.find((t) => t.id === 'join_business')!.steps;
+    expect(joinSteps.some((s) => s.keys?.includes('onboarding.fork.join'))).toBe(false);
+    expect(joinSteps.some((s) => s.keys?.includes('onboarding.join.accept'))).toBe(true);
   });
 
   it('member without any capability: permission-gated screens and tasks are hidden, ungated ones remain', () => {

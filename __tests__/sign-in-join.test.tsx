@@ -74,6 +74,10 @@ function fakeClient(script: Record<string, QueryResult[]>) {
       })),
       signUp: jest.fn(),
       signInWithOAuth: jest.fn(),
+      getUser: jest.fn(async () => ({
+        data: { user: { id: 'uid-1', email: 'prakash@example.com' } },
+        error: null,
+      })),
     },
     from,
   };
@@ -182,5 +186,48 @@ describe('SignInForm join path', () => {
 
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en'));
     expect(screen.queryByRole('heading', { name: en.onboarding.join.title })).not.toBeInTheDocument();
+  });
+
+  describe('resumed from the app root (?step=join)', () => {
+    afterEach(() => window.history.replaceState(null, '', '/'));
+
+    it('opens the join step for the live session without asking for a password (sign-up confirmation link)', async () => {
+      window.history.replaceState(null, '', '/en/sign-in?step=join');
+      const client = fakeClient({
+        business_members: [
+          { data: [], error: null }, // usable set: active memberships
+          { data: [{ ...inviteRow, user_id: 'uid-1' }], error: null }, // linked at sign-up (016)
+        ],
+        businesses: [{ data: [], error: null }],
+      });
+      mockedCreateRemoteClient.mockReturnValue(client);
+      renderForm();
+
+      expect(await screen.findByRole('heading', { name: en.onboarding.join.title })).toBeInTheDocument();
+      expect(screen.getByText('Sharma Palace')).toBeInTheDocument();
+      expect(client.auth.signInWithPassword).not.toHaveBeenCalled();
+      expect(client.auth.getUser).toHaveBeenCalled();
+    });
+
+    it('keeps the sign-in form when there is no session', async () => {
+      window.history.replaceState(null, '', '/en/sign-in?step=join');
+      const client = fakeClient({});
+      client.auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: null } as never);
+      mockedCreateRemoteClient.mockReturnValue(client);
+      renderForm();
+
+      await waitFor(() => expect(client.auth.getUser).toHaveBeenCalled());
+      expect(await screen.findByRole('button', { name: en.auth.sign_in.submit })).toBeEnabled();
+      expect(client.from).not.toHaveBeenCalled();
+    });
+
+    it('without ?step=join a plain visit never reads the session', async () => {
+      window.history.replaceState(null, '', '/en/sign-in');
+      const client = fakeClient({});
+      mockedCreateRemoteClient.mockReturnValue(client);
+      renderForm();
+      expect(await screen.findByRole('button', { name: en.auth.sign_in.submit })).toBeInTheDocument();
+      expect(client.auth.getUser).not.toHaveBeenCalled();
+    });
   });
 });

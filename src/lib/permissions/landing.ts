@@ -6,11 +6,16 @@
  * member without `booking.view` must not land on the hidden Booking tab).
  * Every degraded path (no Supabase, no session — incl. guest mode, no usable
  * business, query failure) falls back to `/booking`, the §4.1 home tab. With
- * 2+ usable businesses and no usable cookie it is `/business/choose`.
+ * 2+ usable businesses and no usable cookie it is `/business/choose`. With NO
+ * usable business but pending invitations of this account it is the sign-in
+ * page's join step (Accept & join): since shared migration 016 a new account
+ * is only linked to its invitations at sign-up, never made a member, so the
+ * sign-up confirmation link lands here instead of Booking's no-business state.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { resolveActiveBusiness } from '@/lib/business/activeBusiness';
-import { CHOOSE_BUSINESS_ROUTE } from '@/lib/business/routes';
+import { fetchPendingInvites } from '@/lib/business/invitations';
+import { CHOOSE_BUSINESS_ROUTE, SIGN_IN_JOIN_ROUTE } from '@/lib/business/routes';
 import { normalizePermissions } from './permissions';
 import { firstVisibleSection } from './visibility';
 
@@ -29,7 +34,15 @@ export async function resolveLandingHref(
     if (!userId) {
       return HOME;
     }
-    const { usable, active } = await resolveActiveBusiness(db, userId, activeBusinessCookie);
+    const { usable, active, error } = await resolveActiveBusiness(db, userId, activeBusinessCookie);
+    // No usable business (and the lookup itself worked): pending invitations
+    // of this account go to the join step. fetchPendingInvites keeps only the
+    // caller's own rows and returns [] on any failure, so a failed read keeps
+    // the old landing.
+    if (usable.length === 0 && !error) {
+      const pending = await fetchPendingInvites(db, { userId, email: auth.user?.email });
+      return pending.length > 0 ? SIGN_IN_JOIN_ROUTE : HOME;
+    }
     // 2+ usable businesses and no usable remembered choice: Choose a business
     // first (multi-business). Covers every way into the app root that skips
     // the password sign-in form — the Google return, the sign-up

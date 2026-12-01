@@ -24,7 +24,7 @@ import {
   type UsableBusiness,
 } from '@/lib/business/activeBusiness';
 import { acceptInvite, fetchPendingInvites, type PendingInvite } from '@/lib/business/invitations';
-import { CHOOSE_BUSINESS_ROUTE, CREATE_BUSINESS_ROUTE, CREATE_INTENT } from '@/lib/business/routes';
+import { CHOOSE_BUSINESS_ROUTE, CREATE_BUSINESS_ROUTE, CREATE_INTENT, JOIN_STEP } from '@/lib/business/routes';
 import { enterGuestMode, leaveGuestMode } from '@/lib/guest/guest';
 import { hasGuestBusiness } from '@/lib/guest/seed';
 import { createRemoteClient } from '@/lib/supabase/client';
@@ -43,10 +43,14 @@ type Step = 'auth' | 'setup' | 'join' | 'invites' | 'load_error';
  * (no `useSearchParams`, so the page keeps static rendering).
  */
 function readIntent(): string | null {
+  return readQuery('intent');
+}
+
+function readQuery(name: string): string | null {
   if (typeof window === 'undefined') {
     return null;
   }
-  return new URLSearchParams(window.location.search).get('intent');
+  return new URLSearchParams(window.location.search).get(name);
 }
 
 interface Notice {
@@ -87,6 +91,34 @@ export default function SignInForm() {
     // which never comes back through continueAfterAuth) starts without the
     // tab memory of an earlier session: the device memory (cookie) decides.
     forgetTabBusiness();
+    // `?step=join`: the app root sent a signed-in account with no usable
+    // business but pending invitations here (sign-up confirmation link,
+    // installed app). Resume that live session on the same steps a password
+    // sign-in reaches; without a session the sign-in form stays.
+    if (readQuery('step') === JOIN_STEP && supabase) {
+      let cancelled = false;
+      setSubmitting(true);
+      void (async () => {
+        try {
+          const { data } = await supabase.auth.getUser();
+          if (!cancelled && data.user) {
+            await continueAfterAuth(supabase, data.user.id, data.user.email);
+          }
+        } catch {
+          // No session or no network: the sign-in form stays.
+        } finally {
+          if (!cancelled) {
+            setSubmitting(false);
+          }
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+    return undefined;
+    // Mount-only: continueAfterAuth reads the state of this first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   /**

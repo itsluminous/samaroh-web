@@ -46,6 +46,28 @@ export default async function middleware(request: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
+  // Auth code return (PKCE): the sign-up confirmation link and the Google
+  // round trip come back to the app root as `?code=…`. Exchange it here, on
+  // the server, so the root's landing (src/lib/permissions/landing.ts) sees
+  // the new session — before this, route protection dropped the code on its
+  // way to /sign-in. The exchange needs the code-verifier cookie this browser
+  // stored when it started the flow; a link opened elsewhere just fails and
+  // the person signs in. Either way the code leaves the URL (no reuse, no
+  // leak through history or Referer). An existing session is kept as is.
+  const authCode = request.nextUrl.searchParams.get('code');
+  if (authCode) {
+    if (!user) {
+      await supabase.auth.exchangeCodeForSession(authCode).catch(() => undefined);
+    }
+    const clean = request.nextUrl.clone();
+    clean.searchParams.delete('code');
+    const redirect = NextResponse.redirect(clean);
+    for (const cookie of response.cookies.getAll()) {
+      redirect.cookies.set(cookie);
+    }
+    return redirect;
+  }
+
   const pathname = request.nextUrl.pathname;
   const bare = stripLocale(pathname);
   const isPublic = PUBLIC_PATHS.some((p) => bare === p || bare.startsWith(`${p}/`));

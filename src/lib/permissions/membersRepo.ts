@@ -1,6 +1,6 @@
 /**
  * Data access for the Members section (owner only, §4.4). Members live in
- * business_members: invited by email, activated when the invitee signs in,
+ * business_members: invited by email, activated when the invitee accepts,
  * revoked as a status transition (rows are never hard-deleted). Permission
  * blobs follow shared/permissions/permissions-schema.json.
  */
@@ -73,7 +73,13 @@ export async function revokeMember(db: SupabaseClient, member: MemberRecord): Pr
   await updateMember(db, member.id, { status: 'revoked' });
 }
 
-/** Restore a revoked member: active if they ever signed in, else re-invited. */
+/**
+ * Restore access sends a new invitation; the person accepts again
+ * (`revoked -> invited`, for every row). Only the invitee makes a membership
+ * active (shared migration 015 refuses an owner's `revoked -> active`), and
+ * the row keeps its account link so the invitation shows in that person's
+ * switcher, picker and sign-in invitations step.
+ */
 export async function reactivateMember(db: SupabaseClient, member: MemberRecord): Promise<void> {
-  await updateMember(db, member.id, { status: member.user_id ? 'active' : 'invited' });
+  await updateMember(db, member.id, { status: 'invited' });
 }

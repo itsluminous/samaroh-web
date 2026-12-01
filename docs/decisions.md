@@ -35,10 +35,13 @@ repo interprets it where the spec leaves web-specific latitude.)
   - `SignInForm` with `?step=join` resumes the live session (`auth.getUser()`) through the same
     `continueAfterAuth` as a password sign-in, so the existing join step (Accept & join,
     Check again, Create) shows with no new layout. Without a session the sign-in form stays.
-    The parameter is dropped from the address bar once read, so Back from the app does not
-    bounce through the step again. The join step also gains Sign out
-    (`menu.identity.sign_out`, the same `/auth/sign-out` POST as the Menu identity row): it
-    sits outside the app shell, and the root now brings an invite-only account back to it.
+    The parameter is dropped from the address bar once the session is read, so Back from the
+    app does not bounce through the step again (Back lands on the plain sign-in page, as
+    after a password sign-in). The join step also gains Not now (`business.invites.not_now`),
+    which opens Booking's no-business state inside the app shell: the step sits outside the
+    shell and the root brings an invite-only account back to it, so this is the way to the
+    Menu and its sign-out (which wipes the outbox; sign-out stays only on the Menu identity
+    row, shared files-tab-design D15).
   - `src/middleware.ts` exchanges the `?code=` that the sign-up confirmation link and the
     Google return bring back to the app root (PKCE, `exchangeCodeForSession`), then
     redirects to the same URL without the code. Before, route protection sent the code-less

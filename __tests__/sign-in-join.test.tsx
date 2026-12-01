@@ -6,6 +6,7 @@
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
+import { StrictMode } from 'react';
 import en from '../messages/en.json';
 import SignInForm from '@/components/SignInForm';
 import { createRemoteClient } from '@/lib/supabase/client';
@@ -209,11 +210,9 @@ describe('SignInForm join path', () => {
       expect(client.auth.getUser).toHaveBeenCalled();
       // Read once and dropped, so Back from the app does not bounce through here again.
       expect(window.location.search).toBe('');
-      // A way out without joining: the same sign-out route as the Menu identity row.
-      const signOut = screen.getByRole('button', { name: en.menu.identity.sign_out });
-      expect(signOut).toHaveAttribute('type', 'submit');
-      expect(signOut.closest('form')).toHaveAttribute('action', '/auth/sign-out');
-      expect(signOut.closest('form')).toHaveAttribute('method', 'post');
+      // A way out without joining: Not now opens the app shell, whose Menu signs out.
+      fireEvent.click(screen.getByRole('button', { name: en.business.invites.not_now }));
+      expect(pushMock).toHaveBeenCalledWith('/en/booking');
     });
 
     it('with a usable business it continues into the app (replaces nothing it should not)', async () => {
@@ -226,6 +225,30 @@ describe('SignInForm join path', () => {
       renderForm();
       await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/en'));
       expect(window.location.search).toBe('');
+    });
+
+    it('resumes under StrictMode (effects run twice in dev)', async () => {
+      window.history.replaceState(null, '', '/en/sign-in?step=join&intent=x#top');
+      const client = fakeClient({
+        business_members: [
+          { data: [], error: null },
+          { data: [{ ...inviteRow, user_id: 'uid-1' }], error: null },
+        ],
+        businesses: [{ data: [], error: null }],
+      });
+      mockedCreateRemoteClient.mockReturnValue(client);
+      render(
+        <StrictMode>
+          <NextIntlClientProvider locale="en" messages={en}>
+            <SignInForm />
+          </NextIntlClientProvider>
+        </StrictMode>,
+      );
+      expect(await screen.findByRole('heading', { name: en.onboarding.join.title })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: en.onboarding.join.accept })).toBeEnabled();
+      // Only the step parameter goes; other parameters and the hash stay.
+      expect(window.location.search).toBe('?intent=x');
+      expect(window.location.hash).toBe('#top');
     });
 
     it('keeps the sign-in form when there is no session', async () => {

@@ -49,12 +49,13 @@ export default async function middleware(request: NextRequest) {
   // Auth code return (PKCE): the sign-up confirmation link and the Google
   // round trip come back to the app root as `?code=…`. Exchange it here, on
   // the server, so the root's landing (src/lib/permissions/landing.ts) sees
-  // the new session — before this, route protection dropped the code on its
+  // the new session; before this, route protection dropped the code on its
   // way to /sign-in. The exchange needs the code-verifier cookie this browser
   // stored when it started the flow; a link opened elsewhere just fails and
   // the person signs in. Either way the code leaves the URL before any page
   // renders (not in history or Referer; it still reaches the host's access
-  // log, which is acceptable: single use and bound to the PKCE verifier). An existing session is kept as is.
+  // log, acceptable as it is single use and bound to the PKCE verifier). An
+  // existing session is kept as is.
   const authCode = request.nextUrl.searchParams.get('code');
   if (authCode) {
     if (!user) {

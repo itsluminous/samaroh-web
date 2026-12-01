@@ -25,6 +25,9 @@ import {
 } from '@/lib/business/activeBusiness';
 import { acceptInvite, fetchPendingInvites, type PendingInvite } from '@/lib/business/invitations';
 import { CHOOSE_BUSINESS_ROUTE, CREATE_BUSINESS_ROUTE, CREATE_INTENT, JOIN_STEP } from '@/lib/business/routes';
+
+/** The §4.1 home tab, inside the app shell (the join step's Not now). */
+const HOME_ROUTE = '/booking';
 import { enterGuestMode, leaveGuestMode } from '@/lib/guest/guest';
 import { hasGuestBusiness } from '@/lib/guest/seed';
 import { createRemoteClient } from '@/lib/supabase/client';
@@ -53,7 +56,13 @@ function readQuery(name: string): string | null {
   return new URLSearchParams(window.location.search).get(name);
 }
 
-/** Removes one query parameter from the address bar, keeping the router's history state. */
+/**
+ * Removes one query parameter from the address bar, keeping the router's
+ * history state (its `__NA` tree, so Back still restores this entry). Next's
+ * own `canonicalUrl` keeps the parameter until its next commit for this entry;
+ * this page leaves by `router.push` (into the app) or stays, so no such commit
+ * writes it back in practice.
+ */
 function dropQuery(name: string) {
   const url = new URL(window.location.href);
   url.searchParams.delete(name);
@@ -103,15 +112,18 @@ export default function SignInForm() {
     // installed app). Resume that live session on the same steps a password
     // sign-in reaches; without a session the sign-in form stays.
     if (readQuery('step') === JOIN_STEP && supabase) {
-      // Read once, then drop it from the URL: Back from the app must not land
-      // here again and bounce forward (the step re-resolves on every mount).
-      dropQuery('step');
       let cancelled = false;
       setSubmitting(true);
       void (async () => {
         try {
           const { data } = await supabase.auth.getUser();
-          if (!cancelled && data.user) {
+          if (cancelled) {
+            return; // StrictMode's first run: the second run resumes, so the parameter must stay until then.
+          }
+          // Read once, then drop it from the URL: Back from the app must not
+          // land here again and bounce forward (the step re-resolves on mount).
+          dropQuery('step');
+          if (data.user) {
             await continueAfterAuth(supabase, data.user.id, data.user.email);
           }
         } catch {
@@ -496,22 +508,14 @@ export default function SignInForm() {
                   >
                     {t('onboarding.create.title')}
                   </Button>
-                  {/* The way out for an account that does not want to join: the
-                      app root brings an invite-only account back to this step
-                      (landing.ts), outside the app shell and its Menu sign-out.
-                      Same non-localized route as the Menu identity row. */}
-                  <Box component="form" action="/auth/sign-out" method="post" sx={{ display: 'flex' }}>
-                    <Button
-                      type="submit"
-                      variant="text"
-                      color="inherit"
-                      fullWidth
-                      onClick={() => forgetTabBusiness()}
-                      disabled={submitting}
-                    >
-                      {t('menu.identity.sign_out')}
-                    </Button>
-                  </Box>
+                  {/* The way out without joining: the app root brings an invite-only
+                      account back to this step (landing.ts), which sits outside the
+                      app shell. Not now opens the shell (Booking's no-business state),
+                      where the Menu identity row signs out (sign-out lives only there,
+                      shared files-tab-design D15). */}
+                  <Button variant="text" onClick={() => router.push(HOME_ROUTE)} disabled={submitting}>
+                    {t('business.invites.not_now')}
+                  </Button>
                 </>
               )}
             </Stack>
